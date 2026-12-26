@@ -1,0 +1,96 @@
+    match /tables/main {
+      function visitor() {
+        return request.auth != null && request.auth.token.firebase.sign_in_provider in ['anonymous','google.com'];
+      }
+      function moderator() {
+        return visitor() && request.auth.token.firebase.sign_in_provider == 'google.com'
+          && request.auth.token.email_verified == true && request.auth.token.email == 'owner@example.invalid';
+      }
+      function short(s,n) { return s is string && s.size() <= n; }
+      function city(d) { return d.city in ['Sevilla','Cádiz']; }
+      function proposal(d) {
+        return d.keys().hasOnly(['city','name','address','cuisine','description','mapsUrl','veg','visited','createdAt'])
+          && city(d) && d.createdAt == request.time && short(d.name,90) && d.name.size()>0
+          && short(d.address,140) && short(d.cuisine,65) && short(d.description,260)
+          && d.veg is bool && d.visited == false && short(d.mapsUrl,600)
+          && (d.mapsUrl == '' || d.mapsUrl.matches('https://(maps[.]app[.]goo[.]gl|maps[.]google[.]com|www[.]google[.]com/maps|goo[.]gl/maps)/.*'));
+      }
+      match /proposals/{id} {
+        allow create: if visitor() && proposal(request.resource.data);
+        allow read, update: if moderator();
+      }
+      match /places/{id} {
+        allow read: if visitor();
+        allow write: if moderator();
+      }
+      function entry(d) {
+        return d.keys().hasOnly(['city','place','date','note','score','at','photos','visible'])
+          && city(d) && short(d.place,1100) && short(d.date,10) && short(d.note,2000)
+          && d.score is number && d.score>=0 && d.score<=10 && d.at == request.time && d.visible == true
+          && d.photos is list && d.photos.size()<=4
+          && (d.photos.size()<1 || short(d.photos[0],20))
+          && (d.photos.size()<2 || short(d.photos[1],20))
+          && (d.photos.size()<3 || short(d.photos[2],20))
+          && (d.photos.size()<4 || short(d.photos[3],20));
+      }
+      match /entries/{id} {
+        allow create: if visitor() && entry(request.resource.data);
+        allow read: if visitor() && resource.data.visible == true;
+        allow update: if moderator();
+      }
+      match /photos/{id} {
+        allow create: if visitor() && request.resource.data.keys().hasOnly(['image','entry'])
+          && short(request.resource.data.image,650000) && request.resource.data.image.matches('data:image/jpeg;base64,.*')
+          && short(request.resource.data.entry,20)
+          && !exists(/databases/$(database)/documents/tables/main/entries/$(request.resource.data.entry))
+          && id in getAfter(/databases/$(database)/documents/tables/main/entries/$(request.resource.data.entry)).data.photos;
+        allow get: if visitor() && get(/databases/$(database)/documents/tables/main/entries/$(resource.data.entry)).data.visible == true;
+      }
+      match /dates/{id} {
+        allow read: if visitor();
+        allow create: if visitor() && request.resource.data.keys().hasOnly(['city','hint','unlock'])
+          && city(request.resource.data) && short(request.resource.data.hint,250) && request.resource.data.unlock is timestamp
+          && request.resource.data.unlock > request.time
+          && getAfter(/databases/$(database)/documents/tables/main/surprises/$(id)).data.unlock == request.resource.data.unlock;
+        allow delete: if moderator();
+      }
+      match /surprises/{id} {
+        allow create: if visitor() && request.resource.data.keys().hasOnly(['place','unlock'])
+          && short(request.resource.data.place,1100) && request.resource.data.unlock is timestamp
+          && request.resource.data.unlock > request.time
+          && request.resource.data.unlock == getAfter(/databases/$(database)/documents/tables/main/dates/$(id)).data.unlock;
+        allow get: if visitor() && request.time >= resource.data.unlock;
+        allow delete: if moderator();
+      }
+      function turn(t,d) {
+        return t.keys().hasOnly(['device','index']) && t.device == request.auth.uid && t.index is int && t.index>=0 && t.index<d.ids.size();
+      }
+      function next(a,d) {
+        let p=d.picks.size();
+        let v=d.votes.size();
+        return a.winner==null && d.round==a.round && d.ids==a.ids && (
+          (p==a.picks.size()+1 && v==0 && d.winner==null && turn(d.picks[p-1],d)
+            && (p==1 || (d.picks[0]==a.picks[0] && d.picks[0].device!=request.auth.uid && d.picks[0].index!=d.picks[1].index)))
+          || (p==2 && d.picks==a.picks && v==a.votes.size()+1 && turn(d.votes[v-1],d)
+            && request.auth.uid in [d.picks[0].device,d.picks[1].device]
+            && d.votes[v-1].index in [d.picks[0].index,d.picks[1].index]
+            && ((v==1 && d.winner==null) || (v==2 && d.votes[0]==a.votes[0] && d.votes[0].device!=request.auth.uid
+              && d.winner in [d.votes[0].index,d.votes[1].index] && d.tie==(d.votes[0].index!=d.votes[1].index)))));
+      }
+      function validGame(d,id) {
+        return city(d) && d.city==id && d.keys().hasOnly(['city','round','ids','picks','votes','winner','tie'])
+          && short(d.round,50) && d.ids is list && d.ids.size()>=2 && d.ids.size()<=5
+          && d.ids.toSet().size()==d.ids.size() && short(d.ids[0],1100) && short(d.ids[1],1100)
+          && (d.ids.size()<3 || short(d.ids[2],1100)) && (d.ids.size()<4 || short(d.ids[3],1100))
+          && (d.ids.size()<5 || short(d.ids[4],1100)) && d.picks is list && d.picks.size()<=2 && d.votes is list && d.votes.size()<=2;
+      }
+      function fresh(d) { return d.picks==[] && d.votes==[] && d.winner==null; }
+      match /games/{id} {
+        allow read: if visitor();
+        allow create: if visitor() && validGame(request.resource.data,id) && fresh(request.resource.data);
+        allow update: if visitor() && validGame(request.resource.data,id) && (
+          (fresh(request.resource.data) && (moderator() || resource.data.winner!=null || resource.data.picks.size()==0
+            || request.auth.uid==resource.data.picks[0].device || (resource.data.picks.size()==2 && request.auth.uid==resource.data.picks[1].device)))
+          || next(resource.data,request.resource.data));
+      }
+    }

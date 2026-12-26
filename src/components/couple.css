@@ -1,0 +1,36 @@
+.pair{max-width:740px;margin:auto;padding:16px 16px 90px;color:#fff4ea;min-height:100svh;background:radial-gradient(ellipse at 75% 0%,#65395250,transparent 58%)}
+.pair header,.pair nav,.pair .row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.pair header{padding-bottom:18px}.pair header b{font:italic 20px Georgia;color:#ffd3b4}
+.pair :is(form,article,main,.mode){display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.pair :is(form,article,.mode){padding:20px;border:1px solid #ffffff24;background:linear-gradient(130deg,#ffffff0d,#ffffff05);border-radius:22px;text-align:left;overflow-wrap:anywhere}
+.pair .mode,.pair h2{font:23px/1.15 Georgia}
+.pair h1{font:clamp(29px,6vw,43px)/1.1 Georgia}
+.pair :is(button,a,summary){cursor:pointer;min-height:42px}
+.pair :is(button,a):not(.g-card,.mode),.pair-access{border-radius:15px;background:#ffffff0b;padding:10px 12px;font-size:14px}
+.pair nav{flex-wrap:nowrap;gap:2px;background:#ffffff09;padding:4px;border-radius:20px;margin:12px 0 22px}
+.pair nav button:not(.g-card,.mode){flex:1;background:none;padding:7px 3px}
+.pair button[aria-pressed=true]:not(.g-card,.mode),.pair button.hot:not(.g-card,.mode){background:linear-gradient(125deg,#ffabb8,#ffdcab);color:#281826;font-weight:650}
+.pair small{display:block;color:#ffce9d;font:13px/1.45 system-ui}.pair .cities{margin-bottom:10px}
+.pair p,.pair label{color:#dad9e7;line-height:1.55;overflow-wrap:anywhere}
+.pair label{display:block;padding:5px 0}
+.pair :is(input:not([type=checkbox]),textarea,select){display:block;border:1px solid #ffffff30;border-radius:12px;width:100%;min-width:0;background:#10152b;padding:11px;color:white;font-size:16px}
+.pair input[type=checkbox]{width:18px;height:18px;vertical-align:middle;accent-color:#ffc89f}
+.pair img{border-radius:16px;width:100%;margin-bottom:12px}
+.pair [role=alert]{padding:12px;border-left:3px solid #e8a47f;margin-bottom:12px}
+.pair button:disabled{opacity:.55;cursor:default}
+.pair-boxes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.pair-boxes button{height:94px;border:1px solid #ffbc9855}
+.pair .g-grid{grid-template-columns:repeat(var(--count),minmax(0,1fr))}
+.pair .g-gift{font-size:clamp(10px,2vw,17px)}
+.g-head:has(.pair-access){flex-wrap:wrap}
+@media(max-width:850px){.pair .g-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:420px){.pair header b{font-size:16px}.pair{padding-inline:10px}.pair .cities button:not(.mode,.g-card){padding:8px}.pair .g-intro h1{font-size:28px}.pair :is(form,article){padding:14px}}
+
+.pair header{padding-bottom:6px}
+.pair nav{margin:4px 0 14px}
+.pair .g-game{padding-bottom:0}
+.pair .g-intro{padding:4px;margin:0 0 10px}
+.pair .g-card{min-height:110px}
+.pair .g-sheet article{display:block}
+.pair .g-game>button{margin-top:12px}
+@media(max-width:850px){.pair .g-card{height:clamp(112px,17svh,155px)}}
