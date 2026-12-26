@@ -69,11 +69,11 @@
         let p=d.picks.size();
         let v=d.votes.size();
         return a.winner==null && d.round==a.round && d.ids==a.ids && (
-          (p==a.picks.size()+1 && v==0 && d.winner==null && turn(d.picks[p-1],d)
+          (p==a.picks.size() + 1 && v==0 && d.winner==null && turn(d.picks[p - 1],d)
             && (p==1 || (d.picks[0]==a.picks[0] && d.picks[0].device!=request.auth.uid && d.picks[0].index!=d.picks[1].index)))
-          || (p==2 && d.picks==a.picks && v==a.votes.size()+1 && turn(d.votes[v-1],d)
+          || (p==2 && d.picks==a.picks && v==a.votes.size() + 1 && turn(d.votes[v - 1],d)
             && request.auth.uid in [d.picks[0].device,d.picks[1].device]
-            && d.votes[v-1].index in [d.picks[0].index,d.picks[1].index]
+            && d.votes[v - 1].index in [d.picks[0].index,d.picks[1].index]
             && ((v==1 && d.winner==null) || (v==2 && d.votes[0]==a.votes[0] && d.votes[0].device!=request.auth.uid
               && d.winner in [d.votes[0].index,d.votes[1].index] && d.tie==(d.votes[0].index!=d.votes[1].index)))));
       }

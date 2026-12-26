@@ -25,7 +25,7 @@ function Album({uid,ids}:{uid:string;ids:string[]}){
 export default function Couple({original}:{exit?:()=>void;original:FoodChoice[]}){
   const [uid,setUid]=useState(''),[admin,grant]=useState(false),[error,fail]=useState('');
   useEffect(()=>onAuthStateChanged(auth,user=>{
-    grant(false);
+    grant(false);set(old=>({...old,proposals:[]}));
     setUid(user?.uid||'');
     if(!user){guest().catch(e=>fail(message(e)));return}
     if(!user.isAnonymous){
@@ -50,7 +50,7 @@ export default function Couple({original}:{exit?:()=>void;original:FoodChoice[]}
     },e=>say(message(e)))):[];
     return ()=>{clearInterval(timer);stops.forEach(stop=>stop())}
   },[uid,admin]);
-  const ready=uid&&Object.keys(data).length>=4;
+  const ready=uid&&['places','entries','games','dates'].every(k=>!!data[k]);
   const entries=(data.entries||[]).filter(e=>e.city===city).sort((a,b)=>b.date.localeCompare(a.date)||(b.at?.toMillis()||0)-(a.at?.toMillis()||0));
   const merged=new Map<string,any>(original.map(p=>[p.id,{...p,description:describe(p),city:'Cádiz'}]));
   for(const p of data.places||[])merged.set(p.id,p);
@@ -96,7 +96,7 @@ export default function Couple({original}:{exit?:()=>void;original:FoodChoice[]}
   }
   const editing=tab==='Editar'?find(selected):null;
   const form=(e:React.FormEvent<HTMLFormElement>)=>{e.preventDefault();return new FormData(e.currentTarget)};
-  const pending=(data.proposals||[]).filter(p=>!p.status&&p.createdAt).sort((a,b)=>a.createdAt.toMillis()-b.createdAt.toMillis());
+  const pending=(admin?data.proposals||[]:[]).filter(p=>!p.status&&p.createdAt).sort((a,b)=>a.createdAt.toMillis()-b.createdAt.toMillis());
   const home=React.useMemo(()=>({id:crypto.randomUUID(),creatorName:'Nuestra mesa',title:'¿Dónde comemos hoy?',createdAt:Date.now(),options:mix(list).slice(0,5).map(p=>({...p,review:p.mean?{score:p.mean}:undefined}))}),[city,tab,JSON.stringify(list)]);
   return <div className="pair">
     <header><b>♡ &nbsp; Nuestra mesa</b>
@@ -129,7 +129,7 @@ export default function Couple({original}:{exit?:()=>void;original:FoodChoice[]}
         <input aria-label="Buscar" type="search" value={q} placeholder="Buscar por nombre, zona o descripción" onChange={e=>search(e.target.value)}/>
         <label><input type="checkbox" checked={veg} onChange={e=>plant(e.target.checked)}/> Con opciones vegetarianas</label>
         {shown.map(card)}
-        {!shown.length&&<p>{list.length?'No hay coincidencias.':'Aquí empieza vuestra lista de '+city+'. Los dos podéis añadir el primer sitio.'}</p>}
+        {!shown.length&&<p>{list.length?'No hay coincidencias.':'Aún no hay sitios en '+city+'. Puedes proponer el primero.'}</p>}
 
       </>}
       {(tab==='Añadir'||tab==='Editar')&&<form onSubmit={e=>{
@@ -143,7 +143,8 @@ export default function Couple({original}:{exit?:()=>void;original:FoodChoice[]}
           go('Sitios');
         },admin?'Ficha guardada.':'Propuesta enviada. Plazo de revisión de 48 horas. Solo aparecerá si se aprueba.');
       }}>
-        <h1>{tab} en {city}</h1>
+        <h1>{admin?tab:'Proponer sitio'} en {city}</h1>
+        {!admin&&<p>Propón un sitio sin gluten o con opciones sin gluten. El administrador tiene 48 horas para revisarlo. Solo aparecerá en el catálogo y el sorteo cuando lo apruebe.</p>}
         <label>Nombre<input name="name" required maxLength={90} defaultValue={editing?.name}/></label>
         <label>Localidad o dirección<input name="address" maxLength={140} defaultValue={editing?.address||city}/></label>
         <label>Tipo de cocina<input name="cuisine" maxLength={65} defaultValue={editing?.cuisine}/></label>
@@ -175,7 +176,7 @@ export default function Couple({original}:{exit?:()=>void;original:FoodChoice[]}
           for(const file of files)photos.push(await compress(file));
           await saveEntry(uid,{city,place:selected,date:String(d.get('date')),note,score,at:Date.now()},photos);
           go('Diario');
-        },'Recuerdo guardado.');
+        },'Recuerdo publicado.');
       }}>
         <h1>Un recuerdo de {city}</h1>
         <label>Restaurante opcional<select value={selected} onChange={e=>select(e.target.value)}><option value="">Un momento cualquiera</option>{options}</select></label>
@@ -191,7 +192,7 @@ export default function Couple({original}:{exit?:()=>void;original:FoodChoice[]}
         <label><input type="checkbox" checked={veg} onChange={e=>plant(e.target.checked)}/> Solo con opciones vegetarianas</label>
         <button className="mode" onClick={()=>draw('Clásico')}>Clásico<small>Elige una caja y guarda un comodín.</small></button>
         <button className="mode" onClick={()=>draw('Aventura')}>Aventura<small>Solo sitios sin visitas ni valoraciones guardadas.</small></button>
-        <button className="mode" onClick={()=>go('Dúo')}>Tú y yo<small>Una caja por dispositivo. Votad entre las dos.</small></button>
+        <button className="mode" onClick={()=>go('Dúo')}>Tú y yo<small>Una caja por dispositivo. La partida es compartida por ciudad.</small></button>
         <button className="mode" onClick={()=>go('Citas')}>Cita secreta<small>Una pista y un destino que se abre a su hora.</small></button>
       </>}
       {tab==='Jugar'&&round&&<>
@@ -199,7 +200,7 @@ export default function Couple({original}:{exit?:()=>void;original:FoodChoice[]}
         <GameView paired gameData={round} catalog={list} onFiltered={()=>{}} onOpenRateModal={p=>record(p?.id||'')}/>
       </>}
       {tab==='Dúo'&&<>
-        <h1>Tú y yo</h1><p>Abrid {city} y este modo en dos dispositivos. Cada uno elige una caja distinta. Si no coincidís al votar, decide el azar.</p>
+        <h1>Tú y yo</h1><p>Abrid {city} y este modo en dos dispositivos. Hay una partida pública por ciudad. Cada uno elige una caja distinta. Si no coincidís al votar, decide el azar.</p>
         {(!game||game.winner!=null)&&<button disabled={busy} className="hot" onClick={()=>run(async()=>{
           const ids=mix(list.filter(p=>!veg||p.veg)).slice(0,5).map(p=>p.id);
           if(ids.length<2)throw Error('Necesitáis dos restaurantes como mínimo.');

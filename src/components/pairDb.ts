@@ -62,13 +62,18 @@ export async function secret(uid:string,city:string,place:string,when:number,hin
 export function startDuo(uid:string,city:string,ids:string[]){
   return setDoc(ref(uid,'games',city),{city,round:crypto.randomUUID(),ids,picks:[],votes:[],winner:null});
 }
-export function takeTurn(uid:string,game:any,device:string,index:number,kind:string){
+export async function takeTurn(uid:string,game:any,device:string,index:number,kind:string){
   const target=ref(uid,'games',game.city),random=Math.random();
-  return runTransaction(db,async tx=>{
+  const commit=()=>runTransaction(db,async tx=>{
     const current=(await tx.get(target)).data();
     if(current?.round!==game.round)throw Error('Hay una partida nueva. Vuelve a elegir.');
     tx.set(target,play(current,device,index,kind,()=>random));
   });
+  // Las reglas pueden evaluar el estado posterior a un turno simultáneo antes de que el SDK detecte el conflicto.
+  try{await commit()}catch(e){
+    if(e.code!=='permission-denied')throw e;
+    await commit();
+  }
 }
 export async function compress(file:File){
   const url=URL.createObjectURL(file);
