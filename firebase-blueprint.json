@@ -1,0 +1,325 @@
+{
+  "entities": {
+    "AdminConfig": {
+      "title": "AdminConfig",
+      "description": "Write-only confidential administrator PIN hash configuration.",
+      "type": "object",
+      "properties": {
+        "pinHash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64
+        },
+        "prevPinHash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "pinHash",
+        "prevPinHash",
+        "updatedAt"
+      ]
+    },
+    "AdminActionProof": {
+      "title": "AdminActionProof",
+      "description": "Write-only ephemeral batch authorization proof containing server timestamp and PIN hash.",
+      "type": "object",
+      "properties": {
+        "pinHash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "pinHash",
+        "createdAt"
+      ]
+    },
+    "PlacesVaultMeta": {
+      "title": "PlacesVaultMeta",
+      "description": "Parent metadata document for a PIN-keyed private restaurant catalog vault.",
+      "type": "object",
+      "properties": {
+        "vaultKey": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "pinHash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "vaultKey",
+        "pinHash",
+        "updatedAt"
+      ]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Aggregated restaurant visit review and average score summary.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "placeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "placeName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "score": {
+          "type": "number"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "visitedAt": {
+          "type": "number"
+        },
+        "author": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ratingCount": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "placeId",
+        "placeName",
+        "score",
+        "note",
+        "visitedAt",
+        "author",
+        "ratingCount",
+        "updatedAt"
+      ]
+    },
+    "RatingItem": {
+      "title": "RatingItem",
+      "description": "An individual immutable user rating entry for a restaurant visit.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "score": {
+          "type": "number"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "dish": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "ratedAt": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "authorName",
+        "score",
+        "ratedAt",
+        "createdAt"
+      ]
+    },
+    "Place": {
+      "title": "Place",
+      "description": "Saved restaurant entry in the administrator's PIN-keyed private vault.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "vaultKey": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "cuisine": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "mapsUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "lat": {
+          "type": "number"
+        },
+        "lng": {
+          "type": "number"
+        },
+        "addedAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "vaultKey",
+        "name",
+        "addedAt",
+        "updatedAt"
+      ]
+    },
+    "SharedGame": {
+      "title": "SharedGame",
+      "description": "A shared 5 mystery boxes game draw.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "creatorName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "options": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "code",
+        "title",
+        "options",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/app_config/{configId}": {
+      "schema": {
+        "$ref": "#/entities/AdminConfig"
+      },
+      "description": "Write-only admin PIN hash config document."
+    },
+    "/admin_actions/{actionId}": {
+      "schema": {
+        "$ref": "#/entities/AdminActionProof"
+      },
+      "description": "Write-only atomic batch authorization proofs."
+    },
+    "/places_vault/{vaultKey}": {
+      "schema": {
+        "$ref": "#/entities/PlacesVaultMeta"
+      },
+      "description": "PIN-keyed private catalog parent metadata."
+    },
+    "/places_vault/{vaultKey}/places/{placeId}": {
+      "schema": {
+        "$ref": "#/entities/Place"
+      },
+      "description": "Private administrator restaurant catalog items."
+    },
+    "/reviews/{reviewId}": {
+      "schema": {
+        "$ref": "#/entities/Review"
+      },
+      "description": "Aggregated restaurant reviews publicly visible to shared-link participants."
+    },
+    "/reviews/{reviewId}/ratings/{ratingId}": {
+      "schema": {
+        "$ref": "#/entities/RatingItem"
+      },
+      "description": "Immutable individual guest/admin rating documents for a restaurant."
+    },
+    "/shared_games/{gameCode}": {
+      "schema": {
+        "$ref": "#/entities/SharedGame"
+      },
+      "description": "Shared 5 mystery boxes draws accessible by exact game code."
+    }
+  }
+}

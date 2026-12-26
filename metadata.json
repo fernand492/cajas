@@ -1,0 +1,6 @@
+{
+  "name": "Cajas Sorpresa Gastro",
+  "description": "Juego de 5 cajas misteriosas con tus restaurantes favoritos guardados. Comparte el enlace por WhatsApp y descubre a ciegas dónde comer hoy.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

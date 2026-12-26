@@ -1,0 +1,329 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Global Safety Net (Default Deny)
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // Global Hardened Helpers
+    // ===============================================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // SHA-256 of "cajas_admin_v1:1234"
+    function defaultPinHash() {
+      return 'a060b48ef61e5568b6459160a6beff60f8bd677a1e9bf8729a48cb1ef418b797';
+    }
+
+    function isConfiguredAdminPin(pinHash) {
+      return (exists(/databases/$(database)/documents/app_config/admin) &&
+        pinHash == get(/databases/$(database)/documents/app_config/admin).data.pinHash) ||
+        (!exists(/databases/$(database)/documents/app_config/admin) &&
+        pinHash == defaultPinHash());
+    }
+
+    function hasValidAdminBatch(actionId) {
+      return existsAfter(/databases/$(database)/documents/admin_actions/$(actionId)) &&
+        getAfter(/databases/$(database)/documents/admin_actions/$(actionId)).data.createdAt == request.time;
+    }
+
+    function isValidScore(val) {
+      return val is number && val >= 1 && val <= 10;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalNumber(data, key) {
+      return !(key in data) || (data[key] is number);
+    }
+
+    // ===============================================================
+    // Entity Validation Blueprints
+    // ===============================================================
+    function isValidAdminConfig(data) {
+      return data.keys().hasAll(['pinHash', 'prevPinHash', 'updatedAt']) &&
+        data.keys().hasOnly(['pinHash', 'prevPinHash', 'updatedAt']) &&
+        data.pinHash is string && data.pinHash.size() == 64 &&
+        data.prevPinHash is string && data.prevPinHash.size() == 64 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminAction(data) {
+      return data.keys().hasAll(['pinHash', 'createdAt']) &&
+        data.keys().hasOnly(['pinHash', 'createdAt']) &&
+        data.pinHash is string && data.pinHash.size() == 64 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidVaultMeta(data) {
+      return data.keys().hasAll(['vaultKey', 'pinHash', 'updatedAt']) &&
+        data.keys().hasOnly(['vaultKey', 'pinHash', 'updatedAt']) &&
+        isValidId(data.vaultKey) && data.vaultKey.size() == 64 &&
+        data.pinHash is string && data.pinHash.size() == 64 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll(['id', 'placeId', 'placeName', 'score', 'note', 'visitedAt', 'author', 'ratingCount', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'placeId', 'placeName', 'score', 'note', 'visitedAt', 'author', 'ratingCount', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.placeId is string && data.placeId.size() >= 1 && data.placeId.size() <= 128 &&
+        data.placeName is string && data.placeName.size() >= 1 && data.placeName.size() <= 120 &&
+        isValidScore(data.score) &&
+        data.note is string && data.note.size() <= 1000 &&
+        data.visitedAt is number && data.visitedAt > 0 &&
+        data.author is string && data.author.size() >= 1 && data.author.size() <= 200 &&
+        data.ratingCount is number && data.ratingCount >= 1 && data.ratingCount <= 500 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRatingItem(data) {
+      return data.keys().hasAll(['id', 'authorName', 'score', 'ratedAt', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'authorName', 'score', 'note', 'dish', 'ratedAt', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 60 &&
+        isValidScore(data.score) &&
+        isOptionalString(data, 'note', 300) &&
+        isOptionalString(data, 'dish', 120) &&
+        data.ratedAt is number && data.ratedAt > 0 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPlace(data) {
+      return data.keys().hasAll(['id', 'vaultKey', 'name', 'addedAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'vaultKey', 'name', 'address', 'cuisine', 'note', 'mapsUrl', 'lat', 'lng', 'addedAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.vaultKey) && data.vaultKey.size() == 64 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        isOptionalString(data, 'address', 240) &&
+        isOptionalString(data, 'cuisine', 120) &&
+        isOptionalString(data, 'note', 300) &&
+        isOptionalString(data, 'mapsUrl', 500) &&
+        isOptionalNumber(data, 'lat') &&
+        isOptionalNumber(data, 'lng') &&
+        data.addedAt is number && data.addedAt > 0 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSharedGame(data) {
+      return data.keys().hasAll(['id', 'code', 'title', 'options', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'code', 'title', 'creatorName', 'options', 'createdAt', 'updatedAt']) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        isValidId(data.code) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        isOptionalString(data, 'creatorName', 80) &&
+        data.options is list && data.options.size() >= 2 && data.options.size() <= 10 &&
+        data.options[0] is map &&
+        data.createdAt is number && data.createdAt > 0 &&
+        data.updatedAt is timestamp;
+    }
+
+    // ===============================================================
+    // Connection Health Check
+    // ===============================================================
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // ===============================================================
+    // Write-Only Admin PIN Config
+    // ===============================================================
+    match /app_config/{configId} {
+      allow get, list, delete: if false;
+
+      allow create: if isValidId(configId) &&
+        configId == 'admin' &&
+        isValidAdminConfig(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().prevPinHash == defaultPinHash() &&
+        !exists(/databases/$(database)/documents/app_config/admin);
+
+      allow update: if isValidId(configId) &&
+        configId == 'admin' &&
+        isValidAdminConfig(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().prevPinHash == existing().pinHash &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['pinHash', 'prevPinHash', 'updatedAt']);
+    }
+
+    // ===============================================================
+    // Write-Only Atomic Admin Batch Proofs
+    // ===============================================================
+    match /admin_actions/{actionId} {
+      allow get, list, delete: if false;
+
+      allow create: if isValidId(actionId) &&
+        isValidAdminAction(incoming()) &&
+        incoming().createdAt == request.time &&
+        isConfiguredAdminPin(incoming().pinHash);
+
+      allow update: if isValidId(actionId) &&
+        isValidAdminAction(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['pinHash', 'createdAt']) &&
+        isConfiguredAdminPin(incoming().pinHash);
+    }
+
+    // ===============================================================
+    // Legacy Paths Locked Down
+    // ===============================================================
+    match /admins/{uid} {
+      allow read, write: if false;
+    }
+
+    match /places/{placeId} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // Reviews & Subcollection of Individual Ratings
+    // ===============================================================
+    match /reviews/{reviewId} {
+      allow get, list: if true;
+
+      allow create: if isValidId(reviewId) &&
+        isValidReview(incoming()) &&
+        incoming().id == reviewId &&
+        incoming().updatedAt == request.time &&
+        (incoming().ratingCount == 1 || hasValidAdminBatch('rev_' + reviewId));
+
+      allow update: if isValidId(reviewId) &&
+        isValidReview(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().updatedAt == request.time &&
+        (
+          (hasValidAdminBatch('rev_' + reviewId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['placeId', 'placeName', 'score', 'note', 'visitedAt', 'author', 'ratingCount', 'updatedAt'])) ||
+          (incoming().placeId == existing().placeId &&
+            incoming().placeName == existing().placeName &&
+            incoming().ratingCount == existing().ratingCount + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['score', 'note', 'visitedAt', 'author', 'ratingCount', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(reviewId) && hasValidAdminBatch('rev_' + reviewId);
+
+      match /ratings/{ratingId} {
+        allow get, list: if true;
+
+        allow create: if isValidId(reviewId) &&
+          isValidId(ratingId) &&
+          isValidRatingItem(incoming()) &&
+          incoming().id == ratingId &&
+          incoming().createdAt == request.time &&
+          existsAfter(/databases/$(database)/documents/reviews/$(reviewId));
+
+        allow update: if isValidId(reviewId) &&
+          isValidId(ratingId) &&
+          isValidRatingItem(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['authorName', 'score', 'note', 'dish', 'ratedAt']) &&
+          hasValidAdminBatch('rev_' + reviewId);
+
+        allow delete: if isValidId(reviewId) &&
+          isValidId(ratingId) &&
+          hasValidAdminBatch('rev_' + reviewId);
+      }
+    }
+
+    // ===============================================================
+    // Private PIN-Keyed Administrator Restaurant Catalog Vault
+    // ===============================================================
+    match /places_vault/{vaultKey} {
+      allow get, list, delete: if false;
+
+      allow create: if isValidId(vaultKey) &&
+        vaultKey.size() == 64 &&
+        isValidVaultMeta(incoming()) &&
+        incoming().vaultKey == vaultKey &&
+        incoming().updatedAt == request.time &&
+        isConfiguredAdminPin(incoming().pinHash);
+
+      allow update: if isValidId(vaultKey) &&
+        vaultKey.size() == 64 &&
+        isValidVaultMeta(incoming()) &&
+        incoming().vaultKey == existing().vaultKey &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['pinHash', 'updatedAt']) &&
+        isConfiguredAdminPin(incoming().pinHash);
+
+      match /places/{placeId} {
+        allow get: if isValidId(vaultKey) &&
+          vaultKey.size() == 64 &&
+          isValidId(placeId) &&
+          exists(/databases/$(database)/documents/places_vault/$(vaultKey));
+
+        allow list: if isValidId(vaultKey) &&
+          vaultKey.size() == 64 &&
+          resource.data.vaultKey == vaultKey;
+
+        allow create: if isValidId(vaultKey) &&
+          vaultKey.size() == 64 &&
+          isValidId(placeId) &&
+          isValidPlace(incoming()) &&
+          incoming().id == placeId &&
+          incoming().vaultKey == vaultKey &&
+          incoming().updatedAt == request.time &&
+          existsAfter(/databases/$(database)/documents/places_vault/$(vaultKey)) &&
+          hasValidAdminBatch('vault_' + vaultKey);
+
+        allow update: if isValidId(vaultKey) &&
+          vaultKey.size() == 64 &&
+          isValidId(placeId) &&
+          isValidPlace(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().vaultKey == existing().vaultKey &&
+          incoming().addedAt == existing().addedAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'address', 'cuisine', 'note', 'mapsUrl', 'lat', 'lng', 'updatedAt']) &&
+          hasValidAdminBatch('vault_' + vaultKey);
+
+        allow delete: if isValidId(vaultKey) &&
+          vaultKey.size() == 64 &&
+          isValidId(placeId) &&
+          hasValidAdminBatch('vault_' + vaultKey);
+      }
+    }
+
+    // ===============================================================
+    // Shared 5 Mystery Boxes Draws (Exact Code Lookup Only)
+    // ===============================================================
+    match /shared_games/{gameCode} {
+      allow get: if isValidId(gameCode);
+      allow list: if false;
+
+      allow create: if isValidId(gameCode) &&
+        isValidSharedGame(incoming()) &&
+        incoming().code == gameCode &&
+        incoming().updatedAt == request.time &&
+        hasValidAdminBatch('game_' + gameCode);
+
+      allow update: if isValidId(gameCode) &&
+        isValidSharedGame(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().code == existing().code &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'creatorName', 'options', 'updatedAt']) &&
+        hasValidAdminBatch('game_' + gameCode);
+
+      allow delete: if isValidId(gameCode) && hasValidAdminBatch('game_' + gameCode);
+    }
+  }
+}
