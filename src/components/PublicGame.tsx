@@ -3,6 +3,7 @@ import React, {useEffect,useRef,useState} from 'react';
 import {FoodChoice,SurpriseGameData} from '../types';
 
 import {canOpen} from '../utils/draw.mjs';
+import {GiftBox} from './GiftBox';
 
 import {Heart, Settings, Gift, Star, Shuffle, X, Volume2, VolumeX} from 'lucide-react';
 
@@ -88,13 +89,9 @@ export function GameView({onStart,paired,gameData,catalog,onFiltered,onOpenedPla
     <div className={'g-grid '+(visibleCount%2?'odd':'')} style={{'--count':Math.min(5,visibleCount)} as React.CSSProperties}>
       {boxes.map((p,i)=>{
         const seen=opened.includes(i),enabled=canOpen(i,visibleCount,opened,extra,winner,busy!==null);
-        return <button key={i} style={{'--tone':['#fa4766','#23c5ab','#b082ff','#ff9f3f','#599bff'][i%5]} as React.CSSProperties}
-          className={'g-card '+(busy===i?'opening ':'')+(seen?'seen':'')}
-          disabled={busy!==null||(!seen&&!enabled)} aria-label={seen?'Ver resultado, caja '+(i+1):'Abrir caja '+(i+1)}
-          onClick={()=>seen?show('result'):open(i)}>
-          <span className="g-number">CAJA 0{i+1}</span>
-          {seen?<strong>{winner===i?'♥ ':''}{p.name}</strong>:<span aria-hidden className="g-gift"><i/><b/><em/><u>?</u></span>}
-        </button>
+        return <GiftBox key={i} index={i} opening={busy===i} openedName={seen?(winner===i?'♥ ':'')+p.name:undefined}
+          disabled={busy!==null||(!seen&&!enabled)} label={seen?'Ver resultado, caja '+(i+1):'Abrir caja '+(i+1)}
+          onClick={()=>seen?show('result'):open(i)}/>
       })}
     </div>
     {!!opened.length && <button className="g-return" disabled={busy!==null} onClick={()=>show('result')}>{comparing?'Comparar restaurantes':'Ver resultado'}</button>}

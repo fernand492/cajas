@@ -7,8 +7,9 @@ import {auth,login,leave,openPanel,closePanel,bucket,ref,read,guest,moderate,pro
 import {resolvedPlace,cities,describe,nearest,normalized,summarize} from './coupleModel.mjs';
 import {mix,keyFor} from '../utils/draw.mjs';
 import {GameView} from './PublicGame';
+import {GiftBox} from './GiftBox';
 import {FoodChoice} from '../types';
-import {Gift,Heart,MapPin,Camera,Download,ArrowRight} from 'lucide-react';
+import {Shuffle} from 'lucide-react';
 import {InstallApp} from './InstallApp';
 import './couple.css';
 import './home.css';
@@ -92,6 +93,7 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
   const [albumMode,setAlbumMode]=useState('Cronología'),[albumCity,setAlbumCity]=useState('Actual'),[albumMonth,setAlbumMonth]=useState(''),[albumLimit,setAlbumLimit]=useState(12);
   const [data,set]=useState<Record<string,any[]>>({});
   const [round,deal]=useState<any>(null),[now,tick]=useState(Date.now);
+  const [homeFrozen,freezeHome]=useState<any>(null),[homeNonce,reshuffle]=useState(0);
   const [sync,signal]=useState<Record<string,boolean>>({});
   useEffect(()=>{
     const timer=setInterval(()=>tick(Date.now()),1000);
@@ -112,8 +114,8 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
   const dates=useInvitations(uid,data.dates||[],go,setCity);
   const shown=list.filter(p=>(!veg||p.veg)&&normalized(p.name+' '+p.address+' '+p.description).includes(normalized(q)));
   function clearDraft(){if(draft){setDraft(null);try{sessionStorage.removeItem('mesa:recuerdo:cita');history.replaceState(null,'',location.pathname+location.search)}catch{}}}
-  function go(next:string){if(next!=='Recuerdo')clearDraft();setTab(next);say('');search('');select('');deal(null);window.scrollTo(0,0)}
-  function change(c:string){try{localStorage.setItem('gastro:city',c)}catch{}setCity(c);plant(false);go('Sitios')}
+  function go(next:string){if(next!=='Recuerdo')clearDraft();setTab(next);say('');search('');select('');deal(null);freezeHome(null);reshuffle(n=>n+1);window.scrollTo(0,0)}
+  function change(c:string){try{localStorage.setItem('gastro:city',c)}catch{}setCity(c);plant(false);go(tab==='Inicio'||tab==='Jugar'||tab==='Dúo'?tab:'Sitios')}
   async function run(task:()=>Promise<any>,done=''){
     if(busy)return;
     if(!uid||!navigator.onLine){say('Conecta a internet para guardar los cambios.');return}
@@ -132,10 +134,12 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
   const options=list.map(p=><option key={p.id} value={p.id}>{p.name} · {p.address}</option>);
   function card(p:any){
     if(!p)return <p>No se encuentra la ficha.</p>;
+    const opinions=allEntries.filter(e=>e.place===p.id&&(e.score>0||e.note?.trim()));
     const url=/^https?:\/\//i.test(p.mapsUrl||'')?p.mapsUrl:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent([p.name,p.address,p.city].join(' '));
     return <article key={p.id}>
       <small>{p.address} {p.mean>0?' · ★ '+p.mean+'/10':''}{p.veg?' · Vegetariano':''}</small>
       <h2>{p.name}</h2><p>{describe(p)}</p>{p.previousNotes&&<details><summary>Notas anteriores</summary>{p.previousNotes}</details>}
+      {!!opinions.length&&<details className="placeOpinions"><summary>Ver opiniones ({opinions.length})</summary><div>{opinions.map(e=><section key={e.id} className="placeOpinion"><small>{new Date(e.date+'T12:00:00').toLocaleDateString('es-ES',{dateStyle:'long'})}{e.score>0?' · ★ '+e.score+'/10':''}</small>{e.note&&<p>{e.note}</p>}</section>)}</div></details>}
       <div className="row"><button onClick={()=>record(p.id)}>Valorar o añadir visita</button><a href={url} target="_blank" rel="noopener noreferrer">Mapa ↗</a>
       {admin&&<><button onClick={()=>{go('Editar');select(p.id)}}>Editar ficha y notas</button>
       <button onClick={()=>{if(confirm('¿Retirar este sitio del catálogo?'))run(()=>setDoc(ref(uid,'places',p.id),{hidden:true},{merge:true}))}}>Retirar</button></>}</div>
@@ -152,23 +156,24 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
   const upcoming=admin?[...(data.dates||[]),...(data.privateDates||[]).map(d=>({...d,private:true}))].filter(d=>d.unlock.toMillis()>now).sort((a,b)=>a.unlock.toMillis()-b.unlock.toMillis()):[];
   const pending=(admin?data.proposals||[]:[]).filter(p=>!p.status&&p.createdAt).sort((a,b)=>a.createdAt.toMillis()-b.createdAt.toMillis());
   const journal=(albumCity==='Todas'?allEntries:allEntries.filter(e=>e.city===(albumCity==='Actual'?city:albumCity))).filter(e=>!albumMonth||e.date.startsWith(albumMonth)).filter(e=>albumMode!=='Álbum'||e.photos?.length);
-  const home=React.useMemo(()=>({id:crypto.randomUUID(),creatorName:'Nuestra mesa',title:'¿Dónde comemos hoy?',createdAt:Date.now(),options:mix(list).slice(0,5).map(p=>({...p,review:p.mean?{score:p.mean}:undefined}))}),[city,tab,JSON.stringify(list)]);
+  const home=React.useMemo(()=>({id:crypto.randomUUID(),creatorName:'Nuestra mesa',title:'¿Dónde comemos hoy?',createdAt:Date.now(),options:mix(list).slice(0,5).map(p=>({...p,review:p.mean?{score:p.mean}:undefined}))}),[city,homeNonce,JSON.stringify(list)]);
+  const homeDraw=homeFrozen||home;
   return <div className="pair">
     <header><b>♡ &nbsp; Nuestra mesa</b>
       {admin?<><button onClick={()=>go('Panel')}>Panel · {pending.length}</button><button onClick={()=>{run(async()=>{await closePanel(uid);grant(false);go('Inicio')})}}>Salir</button></>:<button aria-label="Acceso administrador" onClick={()=>go('Acceso')}>Admin</button>}
     </header>
+    <nav>{['Inicio','Sitios','Jugar','Diario','Citas'].map(t=><button key={t} disabled={busy} aria-pressed={tab===t} onClick={()=>go(t)}>{t}</button>)}</nav>
     {error&&<p role="alert">{error}</p>}
     <div className="row cities">{cities.map(c=><button key={c} disabled={busy} aria-pressed={city===c} onClick={()=>change(c)}>{c}</button>)}<button disabled={busy} onClick={locate}>Cerca de mí</button></div>
     <small role="status">{ready&&Object.entries(sync).every(([k,v])=>v||(!admin&&['proposals','privateDates'].includes(k)))?'● Sincronizado':'Sincronizando…'}</small>
-    <nav>{['Inicio','Sitios','Jugar','Diario','Citas'].map(t=><button key={t} disabled={busy} aria-pressed={tab===t} onClick={()=>go(t)}>{t}</button>)}</nav>
+
     {msg&&<p role="alert">{msg}</p>}
     {<main key={city+tab}>
-      {tab==='Inicio'&&<DateNotice dates={dates} now={now} open={d=>{setCity(d.city);dates.remember(d);go('Citas')}}/>}
       {tab==='Inicio'&&<>
-        <section className="homeHero"><span className="homeHeart" aria-hidden="true">♡</span><small>{city} · {list.length} sitios</small><h1>¿Qué plan hacemos hoy?</h1><p>Un sitio nuevo, una sorpresa o un momento para recordar.</p><button className="hot" disabled={busy} onClick={()=>{go('Jugar');if(list.length)draw('Clásico')}}>Elegir una caja <ArrowRight size={19}/></button></section>
-        <section className="homeGrid" aria-label="Planes">
-          {[[Gift,'Jugar','Clásico, aventura o juntos','Jugar'],[Heart,'Cita secreta','Prepara una sorpresa','Citas'],[MapPin,'Descubrir sitios','Elige dónde ir','Sitios'],[Camera,'Nuestro diario','Vuestros recuerdos','Diario']].map(([Icon,title,subtitle,dest]:any)=><button key={dest} className="homeCard" disabled={busy} onClick={()=>go(dest)}><Icon size={28} strokeWidth={1.6}/><strong>{title}</strong><small>{subtitle}</small></button>)}
-        </section><InstallApp/>
+        {homeDraw.options.length?<GameView key={homeDraw.id} paired gameData={homeDraw} catalog={list} onStart={()=>freezeHome(homeDraw)} onFiltered={()=>{}} onOpenRateModal={p=>record(p?.id||'')}/>:<p>{ready?'Aún no hay sitios en '+city+'. Puedes añadir el primero.':'Cargando las cajas de '+city+'…'}</p>}
+        <div className="row homeActions"><button disabled={busy||!list.length} onClick={()=>{freezeHome(null);reshuffle(n=>n+1)}}><Shuffle size={17}/> Nuevo sorteo</button><button className="hot" onClick={()=>go('Jugar')}>Otros modos</button></div>
+        <DateNotice dates={dates} now={now} open={d=>{setCity(d.city);dates.remember(d);go('Citas')}}/>
+        <InstallApp/>
       </>}
       {tab==='Acceso'&&!admin&&<form onSubmit={e=>{
         const pin=String(form(e).get('pin'));
@@ -291,7 +296,7 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
       </>}
       {tab==='Jugar'&&round&&<>
         <button onClick={()=>deal(null)}>‹ Cambiar de modo</button>
-        <GameView paired gameData={round} catalog={list} onFiltered={()=>{}} onOpenRateModal={p=>record(p?.id||'')}/>
+        <GameView key={round.id} paired gameData={round} catalog={list} onFiltered={()=>{}} onOpenRateModal={p=>record(p?.id||'')}/>
       </>}
       {tab==='Dúo'&&<>
         <h1>Tú y yo</h1><p>Abrid {city} y este modo en dos dispositivos. Hay una partida pública por ciudad. Cada uno elige una caja distinta. Si no coincidís al votar, decide el azar.</p>
@@ -302,7 +307,9 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
         })}>Iniciar partida</button>}
         {game&&game.winner!=null&&<><small>{game.tie?'Desempate al azar':'¡Habéis coincidido!'}</small>{card(find(game.ids[game.winner]))}</>}
         {game&&game.winner==null&&game.picks.length<2&&<>
-          <div className="pair-boxes">{game.ids.map((id,i)=><button key={id} disabled={busy||game.picks.some(p=>p.device===device||p.index===i)} onClick={()=>run(()=>takeTurn(uid,game,device,i,'pick'))}>🎁 Caja {i+1}</button>)}</div>
+          <section className="g-game duoGame"><div className={'g-grid '+(game.ids.length%2?'odd':'')} style={{'--count':Math.min(5,game.ids.length)} as React.CSSProperties}>
+            {game.ids.map((id,i)=><GiftBox key={id} index={i} label={(game.picks.some(p=>p.index===i)?'Caja elegida ':'Abrir caja ')+(i+1)} chosen={game.picks.some(p=>p.index===i)} disabled={busy||game.picks.some(p=>p.device===device||p.index===i)} onClick={()=>run(()=>takeTurn(uid,game,device,i,'pick'))}/>)}
+          </div></section>
           {game.picks.some(p=>p.device===device)&&<p>Ya has elegido. Esperando la otra caja…</p>}
         </>}
         {game&&game.winner==null&&game.picks.length===2&&<>

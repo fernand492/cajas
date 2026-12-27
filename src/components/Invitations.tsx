@@ -5,6 +5,7 @@ import {resolvedPlace,describe} from './coupleModel.mjs';
 import {writeBatch,onSnapshot,collection} from 'firebase/firestore';
 import {db,ref,read,secret,reviseDate,compress} from './pairDb';
 import {mix} from '../utils/draw.mjs';
+import {BOX_COLORS,GiftArtwork} from './GiftBox';
 import './invitation.css';
 
 const stamp=(ms:number)=>new Date(ms).toLocaleString('es-ES',{dateStyle:'long',timeStyle:'short'});
@@ -82,7 +83,7 @@ function Invitation({d,uid,busy,admin,run,card,find,remove,now,solo=false,loadPl
       {extras.after&&<p><b>Después de la cita</b> {extras.after}</p>}
       <button onClick={()=>rememberDate(d,place,find(place))}>Guardar en el diario</button>
       </>:<>
-      <div aria-hidden className={'presentDate '+(opening?'openDate':'')}><i/><span>♥</span></div>
+      <div aria-hidden="true" className={'dateGift '+(opening?'opening':'')} style={{'--tone':BOX_COLORS[0]} as React.CSSProperties}><GiftArtwork symbol="♥"/></div>
       <Clock at={at}/>
       <button className="hot" disabled={busy||now<at} onClick={()=>run(async()=>{
         const info=await read(uid,d.private?'privateSurprises':'surprises',d.id);
