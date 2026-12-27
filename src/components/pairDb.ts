@@ -1,6 +1,6 @@
 import {initializeApp,getApps} from 'firebase/app';
 import {getAuth,signInAnonymously,GoogleAuthProvider,signInWithPopup,signOut} from 'firebase/auth';
-import {getFirestore,collection,addDoc,serverTimestamp,doc,getDocFromServer,runTransaction,setDoc,writeBatch,Timestamp} from 'firebase/firestore';
+import {getFirestore,deleteDoc,collection,addDoc,serverTimestamp,doc,getDocFromServer,runTransaction,setDoc,writeBatch,Timestamp} from 'firebase/firestore';
 import config from '../../firebase-applet-config.json';
 import {play,normalized} from './coupleModel.mjs';
 
@@ -93,3 +93,16 @@ export async function compress(file:File){
   }finally{URL.revokeObjectURL(url)}
   throw Error('Prueba con una foto más pequeña.');
 }
+
+export async function openPanel(uid:string,pin:string,setup:boolean){
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('mesa-panel-v2:'+pin));
+  const proof=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
+  if(setup){
+    const batch=writeBatch(db);
+    batch.set(ref(uid,'panelKeys',uid),{proof});
+    batch.set(ref(uid,'panelReady',uid),{ready:true});
+    await batch.commit();
+  }
+  await setDoc(ref(uid,'panelSessions',uid),{proof,at:serverTimestamp()});
+}
+export const closePanel=(uid:string)=>deleteDoc(ref(uid,'panelSessions',uid));

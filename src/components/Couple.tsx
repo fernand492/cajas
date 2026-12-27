@@ -2,41 +2,72 @@ import '@fontsource-variable/fraunces';
 import '@fontsource-variable/dm-sans';
 import React,{useEffect,useState} from 'react';
 import {onAuthStateChanged} from 'firebase/auth';
-import {onSnapshot,updateDoc,setDoc,query,where} from 'firebase/firestore';
-import {auth,login,leave,bucket,ref,read,guest,moderate,propose,db,addPlace,saveEntry,startDuo,takeTurn,compress} from './pairDb';
+import {runTransaction,writeBatch,onSnapshot,updateDoc,setDoc,query,where} from 'firebase/firestore';
+import {auth,login,leave,openPanel,closePanel,bucket,ref,read,guest,moderate,propose,db,addPlace,saveEntry,startDuo,takeTurn,compress} from './pairDb';
 import {cities,describe,nearest,normalized,summarize} from './coupleModel.mjs';
 import {mix,keyFor} from '../utils/draw.mjs';
 import {GameView} from './PublicGame';
 import {FoodChoice} from '../types';
 import './couple.css';
-import {useInvitations,Invitations,DateNotice} from './Invitations';
+import {Standalone,useInvitations,Invitations,DateNotice} from './Invitations';
 
 const today=()=>new Date().toLocaleDateString('sv-SE');
 const format=(t:number)=>new Date(t).toLocaleString('es-ES',{dateStyle:'medium',timeStyle:'short'});
 const message=(err:any)=>err.code?.startsWith('auth/')?'No se pudo iniciar sesión. Comprueba la conexión y los permisos del navegador.':
   err.code==='permission-denied'?'Acceso restringido. Comprueba los permisos o la hora de apertura.':
   err.code?'No se pudo sincronizar. Comprueba la conexión y vuelve a intentarlo.':err.message;
-function Album({uid,ids}:{uid:string;ids:string[]}){
+function Album({uid,ids,entry,admin,run}:any){
   const [images,set]=useState<string[]>([]),[error,fail]=useState('');
   if(!ids?.length)return null;
   if(!images.length)return <button onClick={async()=>{try{
     set(await Promise.all(ids.map(async id=>(await read(uid,'photos',id)).image)));
   }catch{fail('Reintentar carga')}}}>{error||'Ver fotos · '+ids.length}</button>;
-  return <div>{images.map((src,i)=><img key={i} src={src} alt={'Recuerdo '+(i+1)}/>)}</div>;
+  return <div>{images.map((src,i)=><div key={ids[i]}><img src={src} alt={'Recuerdo '+(i+1)}/>
+    {admin&&<button onClick={()=>{
+      if(!confirm('¿Eliminar esta foto definitivamente?'))return;
+      run(()=>runTransaction(db,async tx=>{
+        const target=ref(uid,'entries',entry),photo=ref(uid,'photos',ids[i]);
+        const data=(await tx.get(target)).data();
+        if(!data?.photos.includes(ids[i])||(await tx.get(photo)).data()?.entry!==entry)throw Error('La foto ha cambiado.');
+        tx.update(target,{photos:data.photos.filter(k=>k!==ids[i])});tx.delete(photo);
+      }),'Foto eliminada.');
+    }}>Quitar foto</button>}</div>)}</div>;
 }
 
-export default function Couple({original}:{exit?:()=>void;original:FoodChoice[]}){
+function corrected(p:FoodChoice){
+  const address=p.id==='rest_6'?'Chiclana de la Frontera':p.id==='rest_12'?'Jerez de la Frontera':'';
+  if(!address)return p;
+  return {...p,address,note:(p.id==='rest_6'?'Pizzas y tapeo en ':'Pizzería italiana en ')+address,
+    mapsUrl:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(p.name+' '+address)};
+}
+export default function Couple(props:{exit?:()=>void;original:FoodChoice[]}){
+  const [hash,setHash]=useState(location.hash);
+  useEffect(()=>{
+    const change=()=>setHash(location.hash);
+    window.addEventListener('hashchange',change);
+    return ()=>window.removeEventListener('hashchange',change);
+  },[]);
+  const original=props.original.map(corrected);
+  return hash.startsWith('#cita/')?<Standalone key={hash} hash={hash} original={original}/>:<Table original={original}/>;
+}
+function Table({original}:{exit?:()=>void;original:FoodChoice[]}){
+  const [setup,configure]=useState<boolean|null>(null);
   const [uid,setUid]=useState(''),[admin,grant]=useState(false),[error,fail]=useState('');
   useEffect(()=>onAuthStateChanged(auth,user=>{
-    grant(false);set(old=>({...old,proposals:[]}));
+    configure(null);grant(false);set(old=>({...old,proposals:[],privateDates:[]}));
     setUid(user?.uid||'');
     if(!user){guest().catch(e=>fail(message(e)));return}
-    if(!user.isAnonymous){
-      read(user.uid,'proposals','check').then(()=>{
-        if(auth.currentUser?.uid===user.uid){grant(true);fail('')}
-      }).catch(()=>{fail('Esta cuenta no tiene acceso al panel.');leave()});
-    }
+    fail('');
+    if(!user.isAnonymous)read(user.uid,'panelReady',user.uid).then(data=>{
+      if(auth.currentUser?.uid===user.uid)configure(!data);
+    }).catch(()=>fail('No se pudo comprobar el acceso. Usa la cuenta de Google del administrador.'));
+
   }),[]);
+  useEffect(()=>{
+    if(!admin)return;
+    const timer=setTimeout(()=>{grant(false);go('Inicio');say('El panel se ha cerrado tras 30 minutos.')},1800000);
+    return ()=>clearTimeout(timer);
+  },[admin]);
   const device=uid;
   const [city,setCity]=useState(()=>{try{return localStorage.getItem('gastro:city')==='Sevilla'?'Sevilla':'Cádiz'}catch{return 'Cádiz'}});
   const [tab,setTab]=useState('Inicio'),[q,search]=useState(''),[veg,plant]=useState(false);
@@ -46,7 +77,7 @@ export default function Couple({original}:{exit?:()=>void;original:FoodChoice[]}
   const [sync,signal]=useState<Record<string,boolean>>({});
   useEffect(()=>{
     const timer=setInterval(()=>tick(Date.now()),1000);
-    const stops=uid?['places','entries','games','dates',...(admin?['proposals']:[])].map(name=>onSnapshot(name==='entries'?query(bucket(uid,name),where('visible','==',true)):bucket(uid,name),{includeMetadataChanges:true},snap=>{
+    const stops=uid?['places','entries','games','dates',...(admin?['proposals','privateDates']:[])].map(name=>onSnapshot(name==='entries'?query(bucket(uid,name),where('visible','==',true)):bucket(uid,name),{includeMetadataChanges:true},snap=>{
       signal(old=>({...old,[name]:!snap.metadata.fromCache&&!snap.metadata.hasPendingWrites}));
       set(old=>({...old,[name]:snap.docs.map(d=>({...d.data(),id:d.id}))}));
     },e=>say(message(e)))):[];
@@ -86,7 +117,7 @@ export default function Couple({original}:{exit?:()=>void;original:FoodChoice[]}
       <small>{p.address} {p.mean>0?' · ★ '+p.mean+'/10':''}{p.veg?' · Vegetariano':''}</small>
       <h2>{p.name}</h2><p>{describe(p)}</p>{p.previousNotes&&<details><summary>Notas anteriores</summary>{p.previousNotes}</details>}
       <div className="row"><button onClick={()=>record(p.id)}>Valorar o añadir visita</button><a href={url} target="_blank" rel="noopener noreferrer">Mapa ↗</a>
-      {admin&&<><button onClick={()=>{go('Editar');select(p.id)}}>Editar</button>
+      {admin&&<><button onClick={()=>{go('Editar');select(p.id)}}>Editar ficha y notas</button>
       <button onClick={()=>{if(confirm('¿Retirar este sitio del catálogo?'))run(()=>setDoc(ref(uid,'places',p.id),{hidden:true},{merge:true}))}}>Retirar</button></>}</div>
     </article>
   }
@@ -98,20 +129,37 @@ export default function Couple({original}:{exit?:()=>void;original:FoodChoice[]}
   }
   const editing=tab==='Editar'?find(selected):null;
   const form=(e:React.FormEvent<HTMLFormElement>)=>{e.preventDefault();return new FormData(e.currentTarget)};
+  const upcoming=admin?[...(data.dates||[]),...(data.privateDates||[]).map(d=>({...d,private:true}))].filter(d=>d.unlock.toMillis()>now).sort((a,b)=>a.unlock.toMillis()-b.unlock.toMillis()):[];
   const pending=(admin?data.proposals||[]:[]).filter(p=>!p.status&&p.createdAt).sort((a,b)=>a.createdAt.toMillis()-b.createdAt.toMillis());
   const home=React.useMemo(()=>({id:crypto.randomUUID(),creatorName:'Nuestra mesa',title:'¿Dónde comemos hoy?',createdAt:Date.now(),options:mix(list).slice(0,5).map(p=>({...p,review:p.mean?{score:p.mean}:undefined}))}),[city,tab,JSON.stringify(list)]);
   return <div className="pair">
     <header><b>♡ &nbsp; Nuestra mesa</b>
-      {admin?<><button onClick={()=>go('Panel')}>Panel · {pending.length}</button><button onClick={()=>{go('Inicio');leave()}}>Salir</button></>:<button aria-label="Acceso administrador" onClick={()=>login().catch(e=>fail(message(e)))}>Admin</button>}
+      {admin?<><button onClick={()=>go('Panel')}>Panel · {pending.length}</button><button onClick={()=>{run(async()=>{await closePanel(uid);grant(false);go('Inicio')})}}>Salir</button></>:<button aria-label="Acceso administrador" onClick={()=>go('Acceso')}>Admin</button>}
     </header>
     {error&&<p role="alert">{error}</p>}
     <div className="row cities">{cities.map(c=><button key={c} disabled={busy} aria-pressed={city===c} onClick={()=>change(c)}>{c}</button>)}<button disabled={busy} onClick={locate}>Cerca de mí</button></div>
-    <small role="status">{ready&&Object.entries(sync).every(([k,v])=>v||(!admin&&k==='proposals'))?'● Sincronizado':'Sincronizando…'}</small>
+    <small role="status">{ready&&Object.entries(sync).every(([k,v])=>v||(!admin&&['proposals','privateDates'].includes(k)))?'● Sincronizado':'Sincronizando…'}</small>
     <nav>{['Inicio','Sitios','Jugar','Diario','Citas'].map(t=><button key={t} disabled={busy} aria-pressed={tab===t} onClick={()=>go(t)}>{t}</button>)}</nav>
     {msg&&<p role="alert">{msg}</p>}
     {<main key={city+tab}>
       {tab==='Inicio'&&<DateNotice dates={dates} now={now} open={d=>{setCity(d.city);dates.remember(d);go('Citas')}}/>}
       {tab==='Inicio'&&(home.options.length?<GameView key={home.id} paired gameData={home} catalog={list} onFiltered={()=>{}} onOpenRateModal={p=>record(p?.id||'')}/>:<button onClick={()=>go('Añadir')}>Propón el primer sitio de {city}</button>)}
+      {tab==='Acceso'&&!admin&&<form onSubmit={e=>{
+        const pin=String(form(e).get('pin'));
+        run(async()=>{
+          if(setup===null)return;
+          try{await openPanel(uid,pin,setup);configure(false)}catch(err){if(err.code==='permission-denied')throw Error('PIN incorrecto o navegador sin autorizar.');throw err}
+          grant(true);go('Panel');
+        });
+      }}>
+        <h1>Administración</h1>
+        {auth.currentUser?.isAnonymous?<><p>Autoriza este navegador una vez con tu cuenta de Google. Después solo necesitarás el PIN mientras se conserve la sesión.</p>
+        <button type="button" onClick={()=>login().catch(e=>fail(message(e)))}>Autorizar navegador</button></>:<>
+        {setup===true&&<p>Primera vez. Elige el PIN que usarás para entrar desde tus navegadores autorizados.</p>}
+        <label>PIN de administrador<input name="pin" inputMode="numeric" autoComplete="off" type="password" required minLength={4} maxLength={12}/></label>
+        <button className="hot" disabled={busy||setup===null}>{setup?'Guardar PIN y entrar':'Entrar al panel'}</button>
+        <button type="button" onClick={()=>leave()}>Olvidar este navegador</button></>}
+      </form>}
       {admin&&tab==='Panel'&&<>
         <h1>Propuestas pendientes</h1>
         <p>Revisión en 48 horas. Las propuestas vencidas siguen pendientes hasta que decidas.</p>
@@ -125,7 +173,19 @@ export default function Couple({original}:{exit?:()=>void;original:FoodChoice[]}
               if(ok&&Array.from(merged.values()).some(a=>!a.hidden&&a.city===p.city&&normalized(a.name)===normalized(p.name)&&normalized(a.address)===normalized(p.address)))throw Error('Este sitio ya está en el catálogo.');
               await moderate(uid,p.id,ok)
             },ok?'Sitio publicado.':'Propuesta rechazada.')}>{ok?'Aprobar':'Rechazar'}</button>)}</div></article>})}
-        <p>En Sitios puedes editar y retirar fichas. En Diario puedes ocultar publicaciones.</p>
+        <div className="row"><button onClick={()=>go('Sitios')}>Editar sitios y notas</button><button onClick={()=>go('Diario')}>Gestionar valoraciones y fotos</button></div>
+        <h2>Citas pendientes</h2>
+        {upcoming.length===0&&<p>No hay citas pendientes.</p>}
+        {upcoming.map(d=><article key={String(d.private)+d.id}>
+          <small>{d.private?'Privada':'Pública'} · {d.city} · {format(d.unlock.toMillis())}</small>
+          <b>{d.from||'Sin firma'}</b><p>{d.hint}</p>
+          <button disabled={busy} onClick={()=>{
+            if(confirm('¿Cancelar la cita y desactivar su enlace?'))run(async()=>{
+              const batch=writeBatch(db);
+              for(const name of d.private?['privateDates','privateSurprises']:['dates','surprises'])batch.delete(ref(uid,name,d.id));
+              await batch.commit();dates.remove(d);
+            },'Cita cancelada.');
+          }}>Cancelar cita</button></article>)}
       </>}
       {tab==='Sitios'&&<>
         <div className="row"><h1>{city} <small>{list.length}</small></h1><button className="hot" onClick={()=>go('Añadir')}>+ Añadir sitio</button></div>
@@ -139,10 +199,11 @@ export default function Couple({original}:{exit?:()=>void;original:FoodChoice[]}
         const d=form(e),field=(k:string)=>String(d.get(k)||'').trim();
         run(async()=>{
           const p={city,name:field('name'),address:field('address')||city,cuisine:field('cuisine'),description:field('description'),veg:d.has('veg'),visited:admin&&d.has('visited'),mapsUrl:field('maps')};
+          if(editing&&editing.mapsUrl===p.mapsUrl&&(editing.name!==p.name||editing.address!==p.address))p.mapsUrl="";
           if(list.some(a=>a.id!==editing?.id&&normalized(a.name)===normalized(p.name)&&normalized(a.address)===normalized(p.address)))throw Error('Ya tenéis este restaurante en la lista.');
           if(!p.name)throw Error('Escribe el nombre del sitio.');
           if(p.mapsUrl&&!/^https:\/\/(maps\.app\.goo\.gl|maps\.google\.com|www\.google\.com\/maps|goo\.gl\/maps)\//.test(p.mapsUrl))throw Error('Usa un enlace de Google Maps o deja el campo vacío.');
-          if(!admin)await propose(uid,p);else if(editing)await setDoc(ref(uid,'places',editing.id),p);else await addPlace(uid,p);
+          if(!admin)await propose(uid,p);else if(editing)await setDoc(ref(uid,'places',editing.id),p,{merge:true});else await addPlace(uid,p);
           go('Sitios');
         },admin?'Ficha guardada.':'Propuesta enviada. Plazo de revisión de 48 horas. Solo aparecerá si se aprueba.');
       }}>
@@ -151,7 +212,7 @@ export default function Couple({original}:{exit?:()=>void;original:FoodChoice[]}
         <label>Nombre<input name="name" required maxLength={90} defaultValue={editing?.name}/></label>
         <label>Localidad o dirección<input name="address" maxLength={140} defaultValue={editing?.address||city}/></label>
         <label>Tipo de cocina<input name="cuisine" maxLength={65} defaultValue={editing?.cuisine}/></label>
-        <label>Descripción breve<textarea name="description" placeholder="Qué os apetece probar, ambiente o especialidad" maxLength={260} defaultValue={editing?.description}/></label>
+        <label>Descripción breve o notas<textarea name="description" placeholder="Qué os apetece probar, ambiente o especialidad" maxLength={260} defaultValue={editing?.description}/></label>
         <label>Enlace del mapa<input type="url" maxLength={600} name="maps" defaultValue={editing?.mapsUrl}/></label>
         <label><input type="checkbox" name="veg" defaultChecked={editing?.veg}/> Opciones vegetarianas</label>
         {admin&&<label><input type="checkbox" name="visited" defaultChecked={editing?.visited}/> Ya hemos estado</label>}
@@ -164,7 +225,8 @@ export default function Couple({original}:{exit?:()=>void;original:FoodChoice[]}
         {entries.map(e=><article key={e.id}>
           <small>{e.date}{e.score?' · ★ '+e.score+'/10':''}</small>
           <h2>{find(e.place)?.name||e.title||city}</h2><p>{e.note}</p>
-          <Album uid={uid} ids={e.photos}/>{admin&&<button onClick={()=>run(()=>updateDoc(ref(uid,'entries',e.id),{visible:false}))}>Ocultar publicación</button>}
+          <Album key={JSON.stringify(e.photos)} uid={uid} entry={e.id} ids={e.photos} admin={admin} run={run}/>
+          {admin&&e.score>0&&<button onClick={()=>{if(confirm('¿Quitar solo la puntuación y conservar el resto del recuerdo?'))run(()=>updateDoc(ref(uid,'entries',e.id),{score:0}),'Valoración retirada.')}}>Quitar valoración</button>}{admin&&<button onClick={()=>{if(confirm('¿Ocultar el recuerdo completo?'))run(()=>updateDoc(ref(uid,'entries',e.id),{visible:false}))}}>Ocultar publicación</button>}
         </article>)}
       </>}
       {tab==='Recuerdo'&&<form onSubmit={e=>{

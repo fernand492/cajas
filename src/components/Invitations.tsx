@@ -1,5 +1,8 @@
 import React,{useEffect,useState} from 'react';
-import {writeBatch} from 'firebase/firestore';
+import {onAuthStateChanged} from 'firebase/auth';
+import {auth,guest} from './pairDb';
+import {describe} from './coupleModel.mjs';
+import {writeBatch,onSnapshot} from 'firebase/firestore';
 import {db,ref,read,secret} from './pairDb';
 import {mix} from '../utils/draw.mjs';
 import './invitation.css';
@@ -23,27 +26,11 @@ export function useInvitations(uid:string,publicDates:any[],go:(s:string)=>void,
   }
   useEffect(()=>{
     if(!uid)return;
-    let active=true;
-    async function open(){
-      const hash=location.hash;
-      const match=/^#cita\/([pa])\/([a-zA-Z0-9]{20})$/.exec(hash);
-      if(!match)return;
-      const [,kind,id]=match,hidden=kind==='p';
-      go('Citas');note('Abriendo invitación…');
-      try{
-        const data=await read(uid,hidden?'privateDates':'dates',id);
-        if(!active||hash!==location.hash)return;
-        if(!data)throw Error();
-        setCity(data.city);remember({...data,id,private:hidden});
-        history.replaceState(null,'',location.pathname+location.search);
-      }catch{if(active)note('No se pudo abrir la invitación. Comprueba el enlace y la conexión.')}
-    }
-    open();window.addEventListener('hashchange',open);
-    for(const id of saved())read(uid,'privateDates',id).then(data=>{
-      if(active&&data)setList(list=>list.some(a=>a.id===id)?list:[...list,{...data,id,private:true}])
-    }).catch(()=>{});
-    return ()=>{active=false;window.removeEventListener('hashchange',open)};
-  },[uid]);
+    const stops=saved().map(id=>onSnapshot(ref(uid,'privateDates',id),snap=>{
+      setList(list=>[...list.filter(a=>a.id!==id),...(snap.exists()?[{...snap.data(),id,private:true}]:[])]);
+    }));
+    return ()=>stops.forEach(stop=>stop());
+  },[uid,focus]);
   const all=[...publicDates,...privateList].sort((a,b)=>a.unlock.toMillis()-b.unlock.toMillis());
   const remove=(d:any)=>{if(d.private){setList(l=>l.filter(a=>a.id!==d.id));try{localStorage.setItem(storageKey,JSON.stringify(saved().filter(id=>id!==d.id)))}catch{}}};
   return {all,focus,info,remember,remove};
@@ -55,7 +42,7 @@ function Clock({at}: {at:number}){
   const pad=(v:number)=>String(Math.floor(v)).padStart(2,'0');
   return <div className="countDate">{n?(n>=86400?Math.floor(n/86400)+' d ':'')+pad(n/3600%24)+':'+pad(n/60%60)+':'+pad(n%60):'¡Ya puedes abrirla!'}</div>;
 }
-function Invitation({d,uid,busy,admin,run,card,find,remove,now}:any){
+function Invitation({d,uid,busy,admin,run,card,find,remove,now,solo=false,loadPlace}:any){
   const [place,reveal]=useState(''),[opening,animate]=useState(false),[copied,copy]=useState('');
   const at=d.unlock.toMillis(),url=urlFor(d);
   return <article className="invitation">
@@ -70,17 +57,19 @@ function Invitation({d,uid,busy,admin,run,card,find,remove,now}:any){
       <button className="hot" disabled={busy||now<at} onClick={()=>run(async()=>{
         const info=await read(uid,d.private?'privateSurprises':'surprises',d.id);
         if(!info)throw Error('Esta cita ya no está disponible.');
+        if(solo)await loadPlace(info.place);
         animate(true);
         if(!matchMedia('(prefers-reduced-motion: reduce)').matches)await new Promise(r=>setTimeout(r,850));
         reveal(info.place);
       })}>{now<at?'Se abrirá a la hora indicada':'Descubrir destino'}</button>
     </>}
-    <div className="row">
+    {!solo&&<><div className="row">
       <button onClick={async()=>{try{await navigator.clipboard.writeText(url);copy('Enlace copiado')}catch{copy('Selecciona el enlace para copiarlo')}}}>Copiar enlace</button>
       <a target="_blank" rel="noopener noreferrer" href={'https://wa.me/?text='+encodeURIComponent('💌 Tengo una cita secreta para ti. Abre tu invitación aquí '+url)}>Enviar por WhatsApp</a>
     </div>
     {copied&&<small>{copied}</small>}
     <input aria-label="Enlace de la cita" readOnly value={url} onFocus={e=>e.target.select()}/>
+    </>}
     {admin&&<button onClick={()=>{if(confirm('¿Retirar esta cita y desactivar el enlace?'))run(async()=>{
       const batch=writeBatch(db);
       for(const n of d.private?['privateDates','privateSurprises']:['dates','surprises'])batch.delete(ref(uid,n,d.id));
@@ -115,9 +104,9 @@ export function Invitations(props:any){
       },hidden?'Cita privada creada. Envía el enlace para que pueda verla.':'Cita publicada. Ya aparece en Inicio.');
     }}>
       <h2>Preparar sorpresa</h2>
-      <label>Destino<select name="place" required><option value="">Elige un sitio de {city}</option>
+      <label>Destino<select name="place" defaultValue="random" required>
         {pool.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
-        <option value="random">Que el azar elija por los dos</option></select></label>
+        <option value="random">Sorpresa para los dos · al azar</option></select></label>
       {veg&&<small>Solo sitios con opciones vegetarianas.</small>}
       <label>Cuándo se puede abrir<input name="time" type="datetime-local" step="1" required/></label>
       <label>Firma opcional<input name="from" maxLength={40} placeholder="Tu nombre o apodo"/></label>
@@ -136,4 +125,42 @@ export function DateNotice({dates,now,open}:any){
   const d=upcoming[0]||dates.all.filter(d=>now-d.unlock.toMillis()<86400000).at(-1);
   if(!d)return null;
   return <button className="noticeDate" onClick={()=>open(d)}>💌 {d.from?'Cita de '+d.from:'Cita secreta'} · {d.city} {upcoming.length>1?' (+'+(upcoming.length-1)+')':''}<small>{d.unlock.toMillis()>now?stamp(d.unlock.toMillis()):'Ya puedes descubrir el destino'}</small></button>
+}
+
+export function Standalone({hash,original}:any){
+  const [,kind,id]=/^#cita\/([pa])\/([a-zA-Z0-9]{20})$/.exec(hash)||[];
+  const [uid,setUid]=useState(''),[date,setDate]=useState<any>(),[busy,lock]=useState(false);
+  const [now,tick]=useState(Date.now),[error,fail]=useState(''),[place,setPlace]=useState<any>();
+  useEffect(()=>onAuthStateChanged(auth,u=>{
+    if(u)setUid(u.uid);else guest().catch(()=>fail('No se pudo conectar. Recarga la página.'));
+  }),[]);
+  useEffect(()=>{
+    if(!uid||!id)return;
+    const timer=setInterval(()=>tick(Date.now()),1000);
+    let active=true,received=false;
+    read(uid,kind==='p'?'privateDates':'dates',id).then(data=>{
+      if(active&&!received&&data)setDate({...data,id,private:kind==='p'});
+    }).catch(()=>{});
+    const stop=onSnapshot(ref(uid,kind==='p'?'privateDates':'dates',id),{includeMetadataChanges:true},snap=>{
+      if(!snap.metadata.fromCache){
+        received=true;setDate(snap.exists()?{...snap.data(),id,private:kind==='p'}:null);
+      }
+    },()=>fail('No se pudo cargar la invitación. Revisa la conexión.'));
+    return ()=>{active=false;stop();clearInterval(timer)};
+  },[uid,id,kind]);
+  async function run(task:any){
+    lock(true);fail('');
+    try{await task()}catch{fail('No se pudo abrir. Comprueba la hora y la conexión y vuelve a intentarlo.')}finally{lock(false)}
+  }
+  function card(p:any){
+    if(!p||p.hidden)return <p>Este lugar ya no está disponible.</p>;
+    const url=/^https:\/\//.test(p.mapsUrl||'')?p.mapsUrl:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(p.name+' '+p.address);
+    return <section><small>Vuestra cita</small><h2>{p.name}</h2><p>{p.address}</p><p>{describe(p)}</p><a href={url} target="_blank" rel="noreferrer">Mapa ↗</a></section>;
+  }
+  return <div className="pair soloDate"><main>
+    {!id||date===null?<article>Esta invitación ya no está disponible.</article>:date?
+      <Invitation solo {...{uid,busy,run,now,card}} d={date} find={()=>place} loadPlace={async(key:string)=>setPlace(await read(uid,'places',key)||original.find(p=>p.id===key))}/>
+      :!error&&<p>Abriendo invitación…</p>}
+    {error&&<p role="alert">{error}</p>}
+  </main></div>;
 }

@@ -2,9 +2,29 @@
       function visitor() {
         return request.auth != null && request.auth.token.firebase.sign_in_provider in ['anonymous','google.com'];
       }
-      function moderator() {
+      function owner() {
         return visitor() && request.auth.token.firebase.sign_in_provider == 'google.com'
           && request.auth.token.email_verified == true && request.auth.token.email == 'owner@example.invalid';
+      }
+      function panelProof() { return get(/databases/$(database)/documents/tables/main/panelKeys/$(request.auth.uid)).data.proof; }
+      match /panelKeys/{id} {
+        allow create: if owner() && request.auth.uid == id && request.resource.data.keys().hasOnly(['proof'])
+          && request.resource.data.proof is string && request.resource.data.proof.matches('[a-f0-9]{64}');
+      }
+      match /panelReady/{id} {
+        allow get: if owner() && request.auth.uid == id;
+        allow create: if owner() && request.auth.uid == id && request.resource.data.keys().hasOnly(['ready'])
+          && request.resource.data.ready == true && existsAfter(/databases/$(database)/documents/tables/main/panelKeys/$(id));
+      }
+      function moderator() {
+        return owner() && exists(/databases/$(database)/documents/tables/main/panelSessions/$(request.auth.uid))
+          && get(/databases/$(database)/documents/tables/main/panelSessions/$(request.auth.uid)).data.at + duration.value(30,'m') > request.time
+          && get(/databases/$(database)/documents/tables/main/panelSessions/$(request.auth.uid)).data.proof == panelProof();
+      }
+      match /panelSessions/{id} {
+        allow create,update: if owner() && request.auth.uid == id && request.resource.data.keys().hasOnly(['proof','at'])
+          && request.resource.data.at == request.time && request.resource.data.proof == panelProof();
+        allow delete: if visitor() && request.auth.uid == id;
       }
       function short(s,n) { return s is string && s.size() <= n; }
       function city(d) { return d.city in ['Sevilla','Cádiz']; }
@@ -39,6 +59,7 @@
         allow update: if moderator();
       }
       match /photos/{id} {
+        allow delete: if moderator();
         allow create: if visitor() && request.resource.data.keys().hasOnly(['image','entry'])
           && short(request.resource.data.image,650000) && request.resource.data.image.matches('data:image/jpeg;base64,.*')
           && short(request.resource.data.entry,20)
@@ -68,6 +89,7 @@
         allow delete: if moderator();
       }
       match /privateDates/{id} {
+        allow list: if moderator();
         allow get: if visitor();
         allow create: if visitor() && id.matches('[A-Za-z0-9]{20}') && invitation(request.resource.data)
           && getAfter(/databases/$(database)/documents/tables/main/privateSurprises/$(id)).data.unlock == request.resource.data.unlock;

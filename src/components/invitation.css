@@ -13,3 +13,8 @@
 @keyframes floatHeart{to{transform:translateY(-42px);display:inline-block;opacity:1}}
 .presentDate span{display:inline-block}
 @media(prefers-reduced-motion:reduce){.openDate *{animation:none}}
+
+.pair.soloDate{display:grid;align-content:center;min-height:100svh;width:min(100%,520px);margin:auto}
+.soloDate main,.soloDate article{min-width:0;overflow-wrap:anywhere}
+.soloDate .invitation{padding:clamp(16px,5vw,36px);gap:18px}
+.soloDate .invitation h2,.soloDate .invitation p{white-space:pre-wrap}
