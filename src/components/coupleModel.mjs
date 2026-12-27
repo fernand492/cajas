@@ -26,3 +26,9 @@ export function play(game,device,index,kind,random=Math.random){
   const tie=next.length===2&&next[0].index!==next[1].index;
   return {...game,votes:next,tie,winner:next.length===2?next[tie&&random()<0.5?0:1].index:null};
 }
+
+export function resolvedPlace(p){
+  if(p?.name!=='Bodega La Niña L´Antonio'||p.city!=='Sevilla'||p.address?.trim()!=='Sevilla')return p;
+  const address='Calle del Ángel, 39, Camas, Sevilla';
+  return {...p,address,mapsUrl:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(p.name+' '+address)};
+}

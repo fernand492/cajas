@@ -1,7 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {onAuthStateChanged} from 'firebase/auth';
 import {auth,guest} from './pairDb';
-import {describe} from './coupleModel.mjs';
+import {resolvedPlace,describe} from './coupleModel.mjs';
 import {writeBatch,onSnapshot} from 'firebase/firestore';
 import {db,ref,read,secret} from './pairDb';
 import {mix} from '../utils/draw.mjs';
@@ -42,6 +42,18 @@ function Clock({at}: {at:number}){
   const pad=(v:number)=>String(Math.floor(v)).padStart(2,'0');
   return <div className="countDate">{n?(n>=86400?Math.floor(n/86400)+' d ':'')+pad(n/3600%24)+':'+pad(n/60%60)+':'+pad(n%60):'¡Ya puedes abrirla!'}</div>;
 }
+// A one-off destination lives only in the time-locked surprise, never in the catalogue.
+const customPrefix='one-off:';
+function OneOff({value}:{value:string}){
+  try{
+    const [name,address]=JSON.parse(value.slice(customPrefix.length));
+    if(typeof name==='string'&&typeof address==='string'&&name.trim()&&address.trim()){
+      const url='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(name+' '+address);
+      return <section><small>Vuestra cita</small><h2>{name}</h2><p>{address}</p><a href={url} target="_blank" rel="noopener noreferrer">Mapa ↗</a></section>;
+    }
+  }catch{}
+  return <p>No se pudo leer el destino de esta cita.</p>;
+}
 function Invitation({d,uid,busy,admin,run,card,find,remove,now,solo=false,loadPlace}:any){
   const [place,reveal]=useState(''),[opening,animate]=useState(false),[copied,copy]=useState('');
   const at=d.unlock.toMillis(),url=urlFor(d);
@@ -51,13 +63,13 @@ function Invitation({d,uid,busy,admin,run,card,find,remove,now,solo=false,loadPl
     <h2>{d.hint||'Tengo una sorpresa para ti'}</h2>
     {d.dedication&&<p className="dedication">{d.dedication}</p>}
     {d.outfit&&<p>Qué ponerte · {d.outfit}</p>}
-    {place?card(find(place)):<>
+    {place?(place.startsWith(customPrefix)?<OneOff value={place}/>:card(find(place))):<>
       <div aria-hidden className={'presentDate '+(opening?'openDate':'')}><i/><span>♥</span></div>
       <Clock at={at}/>
       <button className="hot" disabled={busy||now<at} onClick={()=>run(async()=>{
         const info=await read(uid,d.private?'privateSurprises':'surprises',d.id);
         if(!info)throw Error('Esta cita ya no está disponible.');
-        if(solo)await loadPlace(info.place);
+        if(solo&&!info.place.startsWith(customPrefix))await loadPlace(info.place);
         animate(true);
         if(!matchMedia('(prefers-reduced-motion: reduce)').matches)await new Promise(r=>setTimeout(r,850));
         reveal(info.place);
@@ -80,6 +92,7 @@ function Invitation({d,uid,busy,admin,run,card,find,remove,now,solo=false,loadPl
 export function Invitations(props:any){
   const {uid,city,dates,run,busy,list,veg,now}=props;
   const [hidden,hide]=useState(false);
+  const [choice,choose]=useState('');
   const pool=list.filter(p=>!veg||p.veg);
   const visible=dates.all.filter(d=>d.city===city).sort((a,b)=>{
     const rank=(d:any)=>fragment(d)===dates.focus?0:d.unlock.toMillis()>=now?1:2;
@@ -96,18 +109,35 @@ export function Invitations(props:any){
       run(async()=>{
         const when=new Date(field('time')).getTime();
         if(!(when>Date.now()))throw Error('Elige una fecha futura.');
-        const chosen=field('place')==='random'?mix(pool)[0]:pool.find(p=>p.id===field('place'));
-        if(!chosen)throw Error('No hay sitios disponibles para esta cita.');
+        let destination:string;
+        if(field('place')==='custom'){
+          const name=field('venue'),address=field('location');
+          if(!name||!address)throw Error('Indica el nombre y la localidad o dirección.');
+          destination=customPrefix+JSON.stringify([name,address]);
+          if(new TextEncoder().encode(destination).length>1100)throw Error('Acorta el nombre o la dirección.');
+        }else{
+          const chosen=field('place')==='random'?mix(pool)[0]:pool.find(p=>p.id===field('place'));
+          if(!chosen)throw Error('Elige un restaurante o escribe uno para esta cita.');
+          destination=chosen.id;
+        }
         const fields={city,hint:field('hint'),outfit:field('outfit'),dedication:field('dedication'),from:field('from')};
-        const item=await secret(uid,chosen.id,when,fields,hidden);
-        dates.remember(item);el.reset();hide(false);window.scrollTo(0,0);
+        const item=await secret(uid,destination,when,fields,hidden);
+        dates.remember(item);el.reset();choose("");hide(false);window.scrollTo(0,0);
       },hidden?'Cita privada creada. Envía el enlace para que pueda verla.':'Cita publicada. Ya aparece en Inicio.');
     }}>
       <h2>Preparar sorpresa</h2>
-      <label>Destino<select name="place" defaultValue="random" required>
-        {pool.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
-        <option value="random">Sorpresa para los dos · al azar</option></select></label>
-      {veg&&<small>Solo sitios con opciones vegetarianas.</small>}
+      <label>Destino<select name="place" value={choice} onChange={e=>choose(e.target.value)} required>
+        <option value="" disabled>Elige el restaurante</option>
+        <option value="custom">Escribir otro restaurante</option>
+        <optgroup label={'Restaurantes de '+city}>{pool.map(p=><option key={p.id} value={p.id}>{p.name} · {p.address}</option>)}</optgroup>
+        {pool.length>0&&<option value="random">Sorpresa para los dos · al azar</option>}
+      </select></label>
+      {choice==='custom'&&<>
+        <label>Nombre del restaurante<input name="venue" autoComplete="off" maxLength={90} required/></label>
+        <label>Localidad o dirección<input name="location" autoComplete="off" placeholder="Calle, número y localidad" maxLength={150} required/></label>
+        <small>Solo para esta cita. No necesita aprobación y no se añadirá al catálogo. Al abrir la sorpresa podrás ver el destino en Google Maps.</small>
+      </>}
+      {veg&&choice!=='custom'&&<small>Solo sitios con opciones vegetarianas.</small>}
       <label>Cuándo se puede abrir<input name="time" type="datetime-local" step="1" required/></label>
       <label>Firma opcional<input name="from" maxLength={40} placeholder="Tu nombre o apodo"/></label>
       <label>Pista visible antes de abrir<textarea name="hint" maxLength={250} placeholder="Esta noche viajamos a Italia…"/></label>
@@ -159,7 +189,7 @@ export function Standalone({hash,original}:any){
   }
   return <div className="pair soloDate"><main>
     {!id||date===null?<article>Esta invitación ya no está disponible.</article>:date?
-      <Invitation solo {...{uid,busy,run,now,card}} d={date} find={()=>place} loadPlace={async(key:string)=>setPlace(await read(uid,'places',key)||original.find(p=>p.id===key))}/>
+      <Invitation solo {...{uid,busy,run,now,card}} d={date} find={()=>place} loadPlace={async(key:string)=>setPlace(resolvedPlace(await read(uid,'places',key))||original.find(p=>p.id===key))}/>
       :!error&&<p>Abriendo invitación…</p>}
     {error&&<p role="alert">{error}</p>}
   </main></div>;

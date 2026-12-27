@@ -4,7 +4,7 @@ import React,{useEffect,useState} from 'react';
 import {onAuthStateChanged} from 'firebase/auth';
 import {runTransaction,writeBatch,onSnapshot,updateDoc,setDoc,query,where} from 'firebase/firestore';
 import {auth,login,leave,openPanel,closePanel,bucket,ref,read,guest,moderate,propose,db,addPlace,saveEntry,startDuo,takeTurn,compress} from './pairDb';
-import {cities,describe,nearest,normalized,summarize} from './coupleModel.mjs';
+import {resolvedPlace,cities,describe,nearest,normalized,summarize} from './coupleModel.mjs';
 import {mix,keyFor} from '../utils/draw.mjs';
 import {GameView} from './PublicGame';
 import {FoodChoice} from '../types';
@@ -34,10 +34,22 @@ function Album({uid,ids,entry,admin,run}:any){
     }}>Quitar foto</button>}</div>)}</div>;
 }
 
+const locations:Record<string,string>={
+  rest_1:'San Fernando',rest_2:'San Fernando',
+  rest_6:'Chiclana de la Frontera',
+  rest_8:'Jerez de la Frontera',rest_9:'Jerez de la Frontera',rest_10:'Jerez de la Frontera',
+  rest_11:'Jerez de la Frontera',rest_12:'Jerez de la Frontera',
+  rest_13:'El Puerto de Santa María',
+  rest_21:'Puerto Real',rest_23:'Puerto Real'
+};
+const cuisines:Record<string,string>={
+  rest_1:'Cocina peruana',rest_11:'Hamburguesas y cocina americana',rest_21:'Tapas y cocina internacional'
+};
 function corrected(p:FoodChoice){
-  const address=p.id==='rest_6'?'Chiclana de la Frontera':p.id==='rest_12'?'Jerez de la Frontera':'';
+  const address=locations[p.id];
   if(!address)return p;
-  return {...p,address,note:(p.id==='rest_6'?'Pizzas y tapeo en ':'Pizzería italiana en ')+address,
+  const cuisine=cuisines[p.id]||p.cuisine;
+  return {...p,address,cuisine,note:describe({address,cuisine}),
     mapsUrl:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(p.name+' '+address)};
 }
 export default function Couple(props:{exit?:()=>void;original:FoodChoice[]}){
@@ -86,7 +98,7 @@ function Table({original}:{exit?:()=>void;original:FoodChoice[]}){
   const ready=uid&&['places','entries','games','dates'].every(k=>!!data[k]);
   const entries=(data.entries||[]).filter(e=>e.city===city).sort((a,b)=>b.date.localeCompare(a.date)||(b.at?.toMillis()||0)-(a.at?.toMillis()||0));
   const merged=new Map<string,any>(original.map(p=>[p.id,{...p,description:describe(p),city:'Cádiz'}]));
-  for(const p of data.places||[])merged.set(p.id,p);
+  for(const p of data.places||[])merged.set(p.id,resolvedPlace(p));
   const list=Array.from(merged.values()).filter(p=>!p.hidden).filter(p=>p.city===city).map(p=>summarize(p,entries)).sort((a,b)=>a.name.localeCompare(b.name,'es'));
   const find=(id:string)=>list.find(p=>p.id===id);
   const game=data.games?.find(g=>g.city===city);
