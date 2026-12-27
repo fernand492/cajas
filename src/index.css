@@ -81,3 +81,15 @@ body{margin:0;background:#0b1020;color:#fff}
   .g-kicker{display:none}
   .g-head{padding-block:3px}
 }
+
+#root .pair .g-intro h1,#root .pair .g-sheet h2,#root .pair .g-sheet h3{font-family:var(--book);font-weight:500;letter-spacing:-.036em}
+#root .pair .invitation{background:radial-gradient(ellipse at 50% 20%,#663338,#311d23 75%);border-color:#ffcc954d}
+#root .pair .invitation .dedication{font-family:var(--book)}
+#root .pair .countDate{font-family:var(--reading);font-variant-numeric:tabular-nums}
+@media(max-width:480px){
+  #root .pair .g-game .g-intro{padding:0;margin:0 0 12px}
+  #root .pair .g-intro h1{margin:6px 0;font-size:clamp(25px,7.15vw,34px)}
+  #root .pair .g-intro p{font-size:14px;line-height:1.35}
+  #root .pair .noticeDate:not(.mode,.g-card){padding:7px 10px}
+  #root .pair .noticeDate + .g-game .g-kicker{display:none}
+}
