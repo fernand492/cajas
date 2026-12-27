@@ -36,11 +36,18 @@
 @media(max-width:850px){.pair .g-card{height:clamp(112px,17svh,155px)}}
 
 :root{--book:"Fraunces Variable",Georgia,serif;--reading:"DM Sans Variable",system-ui,sans-serif;--gold:#ffdaa4;--rose:#ffac98}
-body{background:#211419;font-family:var(--reading);color:#fff7e8}
+/* A warm linen canvas, with softly layered terracotta and champagne light. */
+html body{background:#f5e8d8;color:#472931;font-family:var(--reading);color-scheme:light}
 body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;
- background:radial-gradient(ellipse at 2% 5%,#8c403357,transparent 55%),radial-gradient(ellipse at 93% 0%,#92512442,transparent 56%),radial-gradient(ellipse at 75% 100%,#6e30454d,transparent 54%),linear-gradient(155deg,#30191e,#1d1318 74%)}
-body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.22;
- background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='164' height='164' viewBox='0 0 164 164'%3E%3Cg fill='%23ffcb88'%3E%3Cpath d='M28 34q0 6 6 6-6 0-6 6 0-6-6-6 6 0 6-6'/%3E%3Ccircle cx='105' cy='96' r='1.5'/%3E%3Ccircle cx='69' cy='150' r='1'/%3E%3C/g%3E%3C/svg%3E");mask-image:linear-gradient(90deg,black,transparent 42%,transparent 58%,black)}
+ background:
+ radial-gradient(ellipse at 2% 5%,#d98d746e 0%,transparent 55%),
+ radial-gradient(ellipse at 100% 11%,#f2c37f99 0%,transparent 54%),
+ radial-gradient(ellipse at 7% 99%,#d4ad9870,transparent 55%),
+ radial-gradient(ellipse at 100% 97%,#b8858773,transparent 52%),
+ linear-gradient(145deg,#faecdb 0%,#fff5e9 42%,#ead6cc 100%)}
+body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+ background-image:repeating-linear-gradient(45deg,#7e4c3712 0 1px,transparent 1px 5px),repeating-linear-gradient(-45deg,#ffffff30 0 1px,transparent 1px 5px);opacity:.36;
+ mask-image:radial-gradient(ellipse at center,transparent 20%,black 95%)}
 #root>div.pair:first-child{background:transparent}
 .pair{padding-top:max(12px,env(safe-area-inset-top));padding-bottom:calc(42px + env(safe-area-inset-bottom))}
 .pair>header b{font:500 clamp(20px,4vw,27px)/1.2 var(--book);letter-spacing:-.04em;color:#ffe1b9}
@@ -74,3 +81,46 @@ body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opa
  .pair :is(input[type=datetime-local],input[type=date]){appearance:none;min-height:46px}
  .pair .g-gift{font-size:clamp(11px,3.3vw,16px)}
 }
+
+/* Keep controls readable on the lighter canvas. Dark invitation/game surfaces retain their own palette. */
+#root .pair{color:#41252b;--ink:#41252b;--muted:#71534c;--paper:#fffaf1;--edge:#ae796047}
+#root .pair>header b{color:#6b343b}
+#root .pair small{color:#78534b}
+#root .pair :is(p,label),#root .pair .g-intro p{color:#5d4340}
+#root .pair :is(button,a):not(.g-card,.mode){background:#fffaf1b8;border:1px solid #b98f7752;color:#58333a;box-shadow:0 2px 6px #7543300b}
+#root .pair button[aria-pressed=true]:not(.g-card,.mode),#root .pair button.hot:not(.g-card,.mode){background:linear-gradient(130deg,#89464d,#693743);border-color:#693743;color:#fff4e4;font-weight:650}
+#root .pair nav{background:#fffaf1b5;border-color:#b98f7770;box-shadow:0 6px 22px #6c3e2d10}
+#root .pair nav button:not(.g-card,.mode):not([aria-pressed=true]){border-color:transparent;box-shadow:none;background:transparent}
+#root .pair :is(form,article,.mode,.journalControls,.installBox){background:linear-gradient(145deg,#fffaf4f5,#f9eddfeb);border:1px solid #b98f7766;box-shadow:0 9px 24px #75433013;color:#41252b}
+#root .pair :is(input:not([type=checkbox]),textarea,select){background:#fffcf6;color:#41252b;border-color:#af826b83;color-scheme:light}
+#root .pair input::placeholder,#root .pair textarea::placeholder{color:#86695c}
+#root .pair input[type=checkbox]{accent-color:#934b54}
+#root .pair [role=alert]{color:#692b33;background:#fff2e4b8;border-color:#a85c57;border-radius:12px}
+#root .pair :focus-visible{outline-color:#a65256}
+#root .pair .homeHero{background:radial-gradient(ellipse at 94% 5%,#d99b7c63,transparent 55%),linear-gradient(125deg,#874b50,#4b2938 77%);border-color:#75414b;box-shadow:0 16px 38px #7f4a4140;color:#ffefe0}
+#root .pair .homeHero h1{color:#fff3e1}
+#root .pair .homeHero :is(p,small){color:#ffe5cf}
+#root .pair .homeHero button.hot{color:#5b2b35;background:linear-gradient(125deg,#fbd0ae,#ffe4bb);border-color:#ffdcb5}
+#root .pair .homeGrid .homeCard{background:linear-gradient(145deg,#fffaf3f7,#f9e8dcf5);border-color:#ad79585c;box-shadow:0 8px 18px #82513c16;color:#512f36}
+#root .pair .homeGrid .homeCard svg{color:#9e5356}
+#root .pair .homeGrid .homeCard strong{color:#5c3438}
+#root .pair .homeGrid .homeCard small{color:#78584d}
+#root .pair .homeGrid .homeCard:hover{border-color:#a75c56}
+#root .pair .noticeDate:not(.mode,.g-card){background:linear-gradient(110deg,#8b4857,#673c50);color:#fff4e9;border-color:#7e4451;box-shadow:0 8px 20px #75433025}
+#root .pair .noticeDate small{color:#ffe2cc}
+#root .pair .g-intro h1{color:#512f36}
+#root .pair .g-kicker{color:#92505a}
+#root .pair .g-return{color:#6b343b}
+#root .pair .g-card{color:#ffe9d4;background:radial-gradient(ellipse at 50% 67%,color-mix(in srgb,var(--tone) 23%,transparent),transparent 82%),linear-gradient(145deg,#67414a,#452a36);border-color:#a8756a;box-shadow:0 10px 24px #75433027}
+#root .pair .g-card .g-number{color:#ffe2ba}
+#root .pair .g-sheet,#root .pair .g-sheet header,#root .pair .photoViewer,#root .pair .invitation{color-scheme:dark;color:#fff3e6;background:#432934}
+#root .pair .invitation{background:radial-gradient(ellipse at 50% 10%,#915762,#4a2d3b 80%);border-color:#a8756a;box-shadow:0 12px 30px #75433040}
+#root .pair :is(.invitation,.g-sheet,.photoViewer) :is(p,label,small){color:#f8dfcf}
+#root .pair .invitation .dedication{color:#ffe7d4}
+#root .pair :is(.invitation,.g-sheet) :is(article,section,details){color:#fff4e6;background:#ffffff09;box-shadow:none}
+#root .pair :is(.invitation,.g-sheet,.photoViewer) :is(button,a):not(.g-card,.mode){color:#ffe9d6;background:#ffffff13;border-color:#ffceab50;box-shadow:none}
+#root .pair :is(.invitation,.g-sheet) :is(input:not([type=checkbox]),textarea,select){background:#30202a;color:#fff3e6;border-color:#ffc6a066;color-scheme:dark}
+#root .pair :is(.invitation,.g-sheet) :is(button.hot,.primary){background:linear-gradient(125deg,#ffbea9,#ffe0af);color:#432331;border-color:#ffcfb3}
+#root .pair .invitation button[disabled]{opacity:.85}
+#root .pair .photoViewer{background:#20141efa}
+#root .pair button.photoTile:not(.g-card,.mode){background:transparent;padding:0}
