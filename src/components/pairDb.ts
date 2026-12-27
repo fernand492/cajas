@@ -50,7 +50,7 @@ export async function saveEntry(uid:string,data:any,photos:string[]){
     batch.set(dst,{image,entry:target.id});
     return dst.id;
   });
-  batch.set(target,{...data,photos:ids,at:serverTimestamp(),visible:true});
+  batch.set(target,{...data,creator:uid,photos:ids,at:serverTimestamp(),visible:true});
   await batch.commit();
 }
 export async function secret(uid:string,place:string,when:number,fields:any,hidden:boolean,extras:any={}){

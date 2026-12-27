@@ -1,6 +1,6 @@
 import '@fontsource-variable/fraunces';
 import '@fontsource-variable/dm-sans';
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useState,useRef} from 'react';
 import {onAuthStateChanged} from 'firebase/auth';
 import {runTransaction,writeBatch,onSnapshot,updateDoc,setDoc,query,where} from 'firebase/firestore';
 import {auth,login,leave,openPanel,closePanel,bucket,ref,read,guest,moderate,propose,db,addPlace,saveEntry,startDuo,takeTurn,compress} from './pairDb';
@@ -37,6 +37,34 @@ function Album({uid,ids,entry,admin,run,auto=false}:any){
         tx.update(target,{photos:data.photos.filter(k=>k!==ids[i])});tx.delete(photo);
       }),'Foto eliminada.');
     }}>Quitar foto</button>}</div>)}</div>{active>=0&&<div className='photoViewer' role='dialog' aria-modal='true' aria-label='Foto ampliada' onClick={()=>zoom(-1)}><button type='button' autoFocus onClick={()=>zoom(-1)}>Cerrar foto</button><img src={images[active]} alt={'Recuerdo '+(active+1)}/><div className='row' onClick={e=>e.stopPropagation()}><button disabled={active===0} onClick={()=>zoom(i=>i-1)}>Anterior</button><button disabled={active===images.length-1} onClick={()=>zoom(i=>i+1)}>Siguiente</button></div></div>}</>;
+}
+
+// Edits change only the text, title (when shown) and score, never the photos or date.
+function EntryEditor({entry,from,close,save}:{entry:any;from:'opinion'|'memory';close:()=>void;save:(fields:{note:string;score:number;title?:string})=>Promise<void>}){
+  const dialog=useRef<HTMLDialogElement>(null),[saving,setSaving]=useState(false),[error,setError]=useState('');
+  useEffect(()=>{const el=dialog.current;if(el&&!el.open)el.showModal();return ()=>{if(el?.open)el.close()}},[]);
+  const title=from==='opinion'?'Editar opinión':'Editar recuerdo';
+  return <dialog ref={dialog} className="g-sheet entryEditor" aria-label={title} onCancel={e=>{e.preventDefault();if(!saving)close()}}>
+    <div><header><h2>{title}</h2><button disabled={saving} onClick={close} aria-label="Cerrar editor">✕</button></header>
+      <form onSubmit={async e=>{
+        e.preventDefault();if(saving)return;setSaving(true);setError('');
+        try{
+          const d=new FormData(e.currentTarget),note=String(d.get('note')||'').trim(),score=entry.place?Number(d.get('score')):0;
+          const fields:{note:string;score:number;title?:string}={note,score};
+          if(from==='memory')fields.title=String(d.get('title')||'').trim();
+          if(!entry.place&&!note&&!(fields.title??entry.title)&&!entry.photos?.length)throw Error('Conserva algún texto o foto en este recuerdo.');
+          await save(fields);close();
+        }catch(e){setError(message(e))}finally{setSaving(false)}
+      }}>
+        {from==='memory'&&<label>Título del recuerdo<input name="title" defaultValue={entry.title||''} maxLength={90}/></label>}
+        {!!entry.place&&<label>Valoración del 1 al 10<input type="number" step="0.1" min="1" max="10" name="score" defaultValue={entry.score||''} placeholder="Opcional"/></label>}
+        <label>Comentario<textarea name="note" maxLength={2000} rows={5} defaultValue={entry.note||''}/></label>
+        {entry.photos?.length>0&&<small>Se conservarán las fotos y la fecha original.</small>}
+        {error&&<p role="alert">{error}</p>}
+        <div className="row"><button type="button" disabled={saving} onClick={close}>Cancelar</button><button type="submit" className="hot" disabled={saving}>{saving?'Guardando…':'Guardar cambios'}</button></div>
+      </form>
+    </div>
+  </dialog>
 }
 
 const locations:Record<string,string>={
@@ -83,16 +111,17 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
   }),[]);
   useEffect(()=>{
     if(!admin)return;
-    const timer=setTimeout(()=>{grant(false);go('Inicio');say('El panel se ha cerrado tras 30 minutos.')},1800000);
+    const timer=setTimeout(()=>{grant(false);go('Jugar');say('El panel se ha cerrado tras 30 minutos.')},1800000);
     return ()=>clearTimeout(timer);
   },[admin]);
   const device=uid;
   const [city,setCity]=useState(()=>{try{return (draft?.city||localStorage.getItem('gastro:city'))==='Sevilla'?'Sevilla':'Cádiz'}catch{return 'Cádiz'}});
-  const [tab,setTab]=useState(draft?'Recuerdo':'Inicio'),[q,search]=useState(''),[veg,plant]=useState(false);
+  const [tab,setTab]=useState(draft?'Recuerdo':'Jugar'),[q,search]=useState(''),[veg,plant]=useState(false);
   const [msg,say]=useState(''),[busy,lock]=useState(false),[selected,select]=useState(draft?.place||'');
   const [albumMode,setAlbumMode]=useState('Cronología'),[albumCity,setAlbumCity]=useState('Actual'),[albumMonth,setAlbumMonth]=useState(''),[albumLimit,setAlbumLimit]=useState(12);
   const [data,set]=useState<Record<string,any[]>>({});
-  const [round,deal]=useState<any>(null),[now,tick]=useState(Date.now);
+  const [mode,setMode]=useState<'Clásico'|'Aventura'|'Tú y yo'>('Clásico'),[now,tick]=useState(Date.now);
+  const [entryEdit,setEntryEdit]=useState<{entry:any;from:'opinion'|'memory'}|null>(null);
   const [homeFrozen,freezeHome]=useState<any>(null),[homeNonce,reshuffle]=useState(0);
   const [sync,signal]=useState<Record<string,boolean>>({});
   useEffect(()=>{
@@ -114,8 +143,9 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
   const dates=useInvitations(uid,data.dates||[],go,setCity);
   const shown=list.filter(p=>(!veg||p.veg)&&normalized(p.name+' '+p.address+' '+p.description).includes(normalized(q)));
   function clearDraft(){if(draft){setDraft(null);try{sessionStorage.removeItem('mesa:recuerdo:cita');history.replaceState(null,'',location.pathname+location.search)}catch{}}}
-  function go(next:string){if(next!=='Recuerdo')clearDraft();setTab(next);say('');search('');select('');deal(null);freezeHome(null);reshuffle(n=>n+1);window.scrollTo(0,0)}
-  function change(c:string){try{localStorage.setItem('gastro:city',c)}catch{}setCity(c);plant(false);go(tab==='Inicio'||tab==='Jugar'||tab==='Dúo'?tab:'Sitios')}
+  function resetDraw(){freezeHome(null);reshuffle(n=>n+1);say('')}
+  function go(next:string){if(next!=='Recuerdo')clearDraft();if(next==='Jugar'&&tab!=='Jugar')setMode('Clásico');setTab(next);say('');search('');select('');setEntryEdit(null);resetDraw();window.scrollTo(0,0)}
+  function change(c:string){try{localStorage.setItem('gastro:city',c)}catch{}setCity(c);plant(false);go(tab==='Jugar'?'Jugar':'Sitios')}
   async function run(task:()=>Promise<any>,done=''){
     if(busy)return;
     if(!uid||!navigator.onLine){say('Conecta a internet para guardar los cambios.');return}
@@ -132,6 +162,8 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
   }
   const record=(id:string)=>{clearDraft();go('Recuerdo');select(id)};
   const options=list.map(p=><option key={p.id} value={p.id}>{p.name} · {p.address}</option>);
+  const canEdit=(e:any)=>!!uid&&(admin||e.creator===uid);
+  function editButton(e:any,from:'opinion'|'memory'){return canEdit(e)?<button type="button" className="editOpinion" disabled={busy} onClick={()=>setEntryEdit({entry:e,from})}>{from==='opinion'?'Editar opinión':'Editar recuerdo'}</button>:null}
   function card(p:any){
     if(!p)return <p>No se encuentra la ficha.</p>;
     const opinions=allEntries.filter(e=>e.place===p.id&&(e.score>0||e.note?.trim()));
@@ -139,41 +171,38 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
     return <article key={p.id}>
       <small>{p.address} {p.mean>0?' · ★ '+p.mean+'/10':''}{p.veg?' · Vegetariano':''}</small>
       <h2>{p.name}</h2><p>{describe(p)}</p>{p.previousNotes&&<details><summary>Notas anteriores</summary>{p.previousNotes}</details>}
-      {!!opinions.length&&<details className="placeOpinions"><summary>Ver opiniones ({opinions.length})</summary><div>{opinions.map(e=><section key={e.id} className="placeOpinion"><small>{new Date(e.date+'T12:00:00').toLocaleDateString('es-ES',{dateStyle:'long'})}{e.score>0?' · ★ '+e.score+'/10':''}</small>{e.note&&<p>{e.note}</p>}</section>)}</div></details>}
+      {!!opinions.length&&<details className="placeOpinions"><summary>Ver opiniones ({opinions.length})</summary><div>{opinions.map(e=><section key={e.id} className="placeOpinion"><small>{new Date(e.date+'T12:00:00').toLocaleDateString('es-ES',{dateStyle:'long'})}{e.score>0?' · ★ '+e.score+'/10':''}</small>{e.note&&<p>{e.note}</p>}{editButton(e,'opinion')}</section>)}</div></details>}
       <div className="row"><button onClick={()=>record(p.id)}>Valorar o añadir visita</button><a href={url} target="_blank" rel="noopener noreferrer">Mapa ↗</a>
       {admin&&<><button onClick={()=>{go('Editar');select(p.id)}}>Editar ficha y notas</button>
       <button onClick={()=>{if(confirm('¿Retirar este sitio del catálogo?'))run(()=>setDoc(ref(uid,'places',p.id),{hidden:true},{merge:true}))}}>Retirar</button></>}</div>
     </article>
-  }
-  function draw(mode:string){
-    const pool=list.filter(p=>(!veg||p.veg)&&(mode!=='Aventura'||!p.visited));
-    if(!pool.length){say('No hay sitios para este sorteo. Añade un lugar o cambia el filtro.');return}
-    const options=mix(pool).slice(0,5).map(p=>({...p,note:describe(p),review:p.mean?{score:p.mean}:undefined}));
-    deal({id:crypto.randomUUID(),title:mode+' · '+city,createdAt:Date.now(),options});say('');
   }
   const editing=tab==='Editar'?find(selected):null;
   const form=(e:React.FormEvent<HTMLFormElement>)=>{e.preventDefault();return new FormData(e.currentTarget)};
   const upcoming=admin?[...(data.dates||[]),...(data.privateDates||[]).map(d=>({...d,private:true}))].filter(d=>d.unlock.toMillis()>now).sort((a,b)=>a.unlock.toMillis()-b.unlock.toMillis()):[];
   const pending=(admin?data.proposals||[]:[]).filter(p=>!p.status&&p.createdAt).sort((a,b)=>a.createdAt.toMillis()-b.createdAt.toMillis());
   const journal=(albumCity==='Todas'?allEntries:allEntries.filter(e=>e.city===(albumCity==='Actual'?city:albumCity))).filter(e=>!albumMonth||e.date.startsWith(albumMonth)).filter(e=>albumMode!=='Álbum'||e.photos?.length);
-  const home=React.useMemo(()=>({id:crypto.randomUUID(),creatorName:'Nuestra mesa',title:'¿Dónde comemos hoy?',createdAt:Date.now(),options:mix(list).slice(0,5).map(p=>({...p,review:p.mean?{score:p.mean}:undefined}))}),[city,homeNonce,JSON.stringify(list)]);
+  const pool=list.filter(p=>(!veg||p.veg)&&(mode!=='Aventura'||!p.visited));
+  const home=React.useMemo(()=>({id:crypto.randomUUID(),creatorName:'Nuestra mesa',title:mode==='Aventura'?'¿Qué sitio nuevo descubrimos?':'¿Dónde comemos hoy?',createdAt:Date.now(),options:mix(pool).slice(0,5).map(p=>({...p,review:p.mean?{score:p.mean}:undefined}))}),[city,mode,homeNonce,JSON.stringify(pool)]);
   const homeDraw=homeFrozen||home;
   return <div className="pair">
     <header><b>♡ &nbsp; Nuestra mesa</b>
-      {admin?<><button onClick={()=>go('Panel')}>Panel · {pending.length}</button><button onClick={()=>{run(async()=>{await closePanel(uid);grant(false);go('Inicio')})}}>Salir</button></>:<button aria-label="Acceso administrador" onClick={()=>go('Acceso')}>Admin</button>}
+      {admin?<><button onClick={()=>go('Panel')}>Panel · {pending.length}</button><button onClick={()=>{run(async()=>{await closePanel(uid);grant(false);go('Jugar')})}}>Salir</button></>:<button aria-label="Acceso administrador" onClick={()=>go('Acceso')}>Admin</button>}
     </header>
-    <nav>{['Inicio','Sitios','Jugar','Diario','Citas'].map(t=><button key={t} disabled={busy} aria-pressed={tab===t} onClick={()=>go(t)}>{t}</button>)}</nav>
+    <nav>{['Jugar','Sitios','Diario','Citas'].map(t=><button key={t} disabled={busy} aria-pressed={tab===t} onClick={()=>go(t)}>{t}</button>)}</nav>
     {error&&<p role="alert">{error}</p>}
     <div className="row cities">{cities.map(c=><button key={c} disabled={busy} aria-pressed={city===c} onClick={()=>change(c)}>{c}</button>)}<button disabled={busy} onClick={locate}>Cerca de mí</button></div>
     <small role="status">{ready&&Object.entries(sync).every(([k,v])=>v||(!admin&&['proposals','privateDates'].includes(k)))?'● Sincronizado':'Sincronizando…'}</small>
 
     {msg&&<p role="alert">{msg}</p>}
     {<main key={city+tab}>
-      {tab==='Inicio'&&<>
-        {homeDraw.options.length?<GameView key={homeDraw.id} paired gameData={homeDraw} catalog={list} onStart={()=>freezeHome(homeDraw)} onFiltered={()=>{}} onOpenRateModal={p=>record(p?.id||'')}/>:<p>{ready?'Aún no hay sitios en '+city+'. Puedes añadir el primero.':'Cargando las cajas de '+city+'…'}</p>}
-        <div className="row homeActions"><button disabled={busy||!list.length} onClick={()=>{freezeHome(null);reshuffle(n=>n+1)}}><Shuffle size={17}/> Nuevo sorteo</button><button className="hot" onClick={()=>go('Jugar')}>Otros modos</button></div>
-        <DateNotice dates={dates} now={now} open={d=>{setCity(d.city);dates.remember(d);go('Citas')}}/>
-        <InstallApp/>
+      {tab==='Jugar'&&<>
+        <div className="gameModes" role="group" aria-label="Modalidades de juego">{(['Clásico','Aventura','Tú y yo'] as const).map(m=><button type="button" key={m} disabled={busy} aria-pressed={mode===m} onClick={()=>{if(mode!==m){setMode(m);resetDraw()}}}>{m}</button>)}</div>
+        {mode!=='Tú y yo'&&<>
+          {homeDraw.options.length?<GameView key={homeDraw.id} paired gameData={homeDraw} catalog={list} onStart={()=>freezeHome(homeDraw)} onFiltered={()=>{}} onOpenRateModal={p=>record(p?.id||'')}/>:<p>{!ready?'Cargando las cajas de '+city+'…':mode==='Aventura'?'No quedan sitios sin visitar para esta selección. Prueba Clásico o cambia el filtro.':'No hay sitios para esta selección. Cambia el filtro o añade uno.'}</p>}
+          <div className="row homeActions"><button disabled={busy||!pool.length} onClick={resetDraw}><Shuffle size={17}/> Nuevo sorteo</button></div>
+        </>}
+        {(mode!=='Tú y yo'||!game||game.winner!=null)&&<label className="gameFilter"><input type="checkbox" checked={veg} onChange={e=>{plant(e.target.checked);resetDraw()}}/> Solo con opciones vegetarianas</label>}
       </>}
       {tab==='Acceso'&&!admin&&<form onSubmit={e=>{
         const pin=String(form(e).get('pin'));
@@ -258,6 +287,7 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
           <small>{new Date(e.date+'T12:00:00').toLocaleDateString('es-ES',{dateStyle:'long'})} · {e.city}{e.score?' · ★ '+e.score+'/10':''}</small>
           <h2>{merged.get(e.place)?.name||e.title||'Un momento juntos'}</h2><p>{e.note}</p>
           <Album key={JSON.stringify(e.photos)} uid={uid} entry={e.id} ids={e.photos} admin={admin} run={run} auto={albumMode==='Álbum'}/>
+          {editButton(e,'memory')}
           {admin&&e.score>0&&<button onClick={()=>{if(confirm('¿Quitar solo la puntuación y conservar el resto del recuerdo?'))run(()=>updateDoc(ref(uid,'entries',e.id),{score:0}),'Valoración retirada.')}}>Quitar valoración</button>}{admin&&<button onClick={()=>{if(confirm('¿Ocultar el recuerdo completo?'))run(()=>updateDoc(ref(uid,'entries',e.id),{visible:false}))}}>Ocultar publicación</button>}
         </article>)}
         {journal.length>albumLimit&&<button onClick={()=>setAlbumLimit(n=>n+12)}>Ver más recuerdos</button>}
@@ -286,19 +316,7 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
         <small>Hasta 4 fotos. Cualquier persona con el enlace podrá ver las fotos, la valoración y el comentario.</small>
         <button disabled={busy} className="hot">{busy?'Guardando…':'Publicar recuerdo'}</button>
       </form>}
-      {tab==='Jugar'&&!round&&<>
-        <h1>¿Cómo elegimos?</h1>
-        <label><input type="checkbox" checked={veg} onChange={e=>plant(e.target.checked)}/> Solo con opciones vegetarianas</label>
-        <button className="mode" onClick={()=>draw('Clásico')}>Clásico<small>Elige una caja y guarda un comodín.</small></button>
-        <button className="mode" onClick={()=>draw('Aventura')}>Aventura<small>Solo sitios sin visitas ni valoraciones guardadas.</small></button>
-        <button className="mode" onClick={()=>go('Dúo')}>Tú y yo<small>Una caja por dispositivo. La partida es compartida por ciudad.</small></button>
-        <button className="mode" onClick={()=>go('Citas')}>Cita secreta<small>Una pista y un destino que se abre a su hora.</small></button>
-      </>}
-      {tab==='Jugar'&&round&&<>
-        <button onClick={()=>deal(null)}>‹ Cambiar de modo</button>
-        <GameView key={round.id} paired gameData={round} catalog={list} onFiltered={()=>{}} onOpenRateModal={p=>record(p?.id||'')}/>
-      </>}
-      {tab==='Dúo'&&<>
+      {tab==='Jugar'&&mode==='Tú y yo'&&<>
         <h1>Tú y yo</h1><p>Abrid {city} y este modo en dos dispositivos. Hay una partida pública por ciudad. Cada uno elige una caja distinta. Si no coincidís al votar, decide el azar.</p>
         {(!game||game.winner!=null)&&<button disabled={busy} className="hot" onClick={()=>run(async()=>{
           const ids=mix(list.filter(p=>!veg||p.veg)).slice(0,5).map(p=>p.id);
@@ -320,7 +338,18 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
         </>}
         {game&&game.winner==null&&<button disabled={busy} onClick={()=>{if(window.confirm('¿Reiniciar la partida de ambos móviles?'))run(()=>startDuo(uid,city,mix(game.ids)))}}>Reiniciar partida</button>}
       </>}
+      {tab==='Jugar'&&<><DateNotice dates={dates} now={now} open={d=>{setCity(d.city);dates.remember(d);go('Citas')}}/><InstallApp/></>}
       {tab==='Citas'&&<Invitations {...{uid,city,dates,run,busy,list,veg,now,admin,card,find}}/>}
     </main>}
+    {entryEdit&&canEdit(entryEdit.entry)&&<EntryEditor key={entryEdit.entry.id+entryEdit.from} entry={entryEdit.entry} from={entryEdit.from} close={()=>setEntryEdit(null)} save={async fields=>{
+      const e=entryEdit.entry;
+      await runTransaction(db,async tx=>{
+        const target=ref(uid,'entries',e.id),current=(await tx.get(target)).data();
+        if(!current||!current.visible)throw Error('Esta publicación ya no está disponible.');
+        if(current.note!==e.note||current.score!==e.score||('title' in fields&&current.title!==e.title))throw Error('La publicación ha cambiado. Cierra el editor y vuelve a abrirlo.');
+        tx.update(target,fields);
+      });
+      say('Cambios guardados.');
+    }}/>}
   </div>
 }

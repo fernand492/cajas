@@ -125,3 +125,21 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;opa
  #root .pair .g-gift{font-size:10px}
 }
 @media(prefers-reduced-motion:reduce){.pair .g-gift,.pair .g-gift *{animation:none!important;transition:none!important}}
+
+/* Mode choices are always accessible above the boxes, without a separate landing page. */
+#root .pair .gameModes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;padding:4px;border:1px solid #c8a9eb36;border-radius:17px;background:#191b30bd}
+#root .pair .gameModes button{border:1px solid transparent;min-width:0;padding:7px 4px;white-space:nowrap;color:#f5e5ee;font-weight:600;background:#ffffff06}
+#root .pair .gameModes button[aria-pressed=true]{background:linear-gradient(125deg,#ff9eae,#ffdc9f);color:#281826;border-color:#ffc4ac}
+#root .pair .gameFilter{display:flex;align-items:center;justify-content:center;gap:7px;font-size:13px;padding:0}
+#root .pair .editOpinion{justify-self:start;border:1px solid #c8a9eb40;color:#ffceab}
+#root .pair .entryEditor form{padding:10px 0 0;background:none;border:0;box-shadow:none}
+#root .pair .entryEditor .row>*{flex:1}
+#root .pair .entryEditor textarea{min-height:110px;resize:vertical}
+@media(max-width:480px){
+ #root .pair .gameModes{gap:4px}
+ #root .pair .gameModes button{min-height:38px;font-size:13px;padding:5px 2px}
+ #root .pair main{gap:9px}
+ #root .pair .g-game .g-intro{margin:0 0 6px}
+ #root .pair .g-card{min-height:94px;height:clamp(94px,calc((100svh - 380px)/3),145px)}
+}
+@media(max-height:660px) and (max-width:480px){#root .pair .g-card{min-height:78px;height:clamp(78px,calc((100svh - 315px)/3),106px)}}
