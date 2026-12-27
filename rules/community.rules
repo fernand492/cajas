@@ -44,8 +44,8 @@
         allow write: if moderator();
       }
       function entry(d) {
-        return d.keys().hasOnly(['city','place','date','note','score','at','photos','visible'])
-          && city(d) && short(d.place,1100) && short(d.date,10) && short(d.note,2000)
+        return d.keys().hasOnly(['city','place','date','note','score','at','photos','visible','title'])
+          && short(d.get('title',''),90) && city(d) && short(d.place,1100) && short(d.date,10) && short(d.note,2000)
           && d.score is number && d.score>=0 && d.score<=10 && d.at == request.time && d.visible == true
           && d.photos is list && d.photos.size()<=4
           && (d.photos.size()<1 || short(d.photos[0],20))
@@ -68,27 +68,41 @@
         allow get: if visitor() && get(/databases/$(database)/documents/tables/main/entries/$(resource.data.entry)).data.visible == true;
       }
       function invitation(d) {
-        return d.keys().hasOnly(['city','hint','unlock','from','dedication','outfit'])
+        return d.keys().hasOnly(['city','hint','unlock','from','dedication','outfit','creator','cover'])
           && city(d) && short(d.hint,250) && d.unlock is timestamp && d.unlock > request.time
+          && (!('creator' in d) || d.creator == request.auth.uid)
+          && short(d.get('cover',''),180000) && (d.get('cover','') in ['','romantic','outdoors','night'] || d.cover.matches('data:image/jpeg;base64,.*'))
           && short(d.get('from',''),40) && short(d.get('dedication',''),300) && short(d.get('outfit',''),120);
       }
       function destination(d) {
-        return d.keys().hasOnly(['place','unlock']) && short(d.place,1100)
+        return d.keys().hasOnly(['place','unlock','meeting','after']) && short(d.place,1100)
+          && short(d.get('meeting',''),200) && short(d.get('after',''),220)
           && d.unlock is timestamp && d.unlock > request.time;
       }
       match /dates/{id} {
+        allow update: if visitor() && resource.data.get('creator','') == request.auth.uid
+          && request.resource.data.creator == resource.data.creator && request.resource.data.city == resource.data.city
+          && resource.data.unlock > request.time && invitation(request.resource.data)
+          && getAfter(/databases/$(database)/documents/tables/main/surprises/$(id)).data.unlock == request.resource.data.unlock;
         allow read: if visitor();
         allow create: if visitor() && invitation(request.resource.data)
           && getAfter(/databases/$(database)/documents/tables/main/surprises/$(id)).data.unlock == request.resource.data.unlock;
         allow delete: if moderator();
       }
       match /surprises/{id} {
+        allow update: if visitor() && resource.data.unlock > request.time && destination(request.resource.data)
+          && get(/databases/$(database)/documents/tables/main/dates/$(id)).data.get('creator','') == request.auth.uid
+          && getAfter(/databases/$(database)/documents/tables/main/dates/$(id)).data.unlock == request.resource.data.unlock;
         allow create: if visitor() && destination(request.resource.data)
           && request.resource.data.unlock == getAfter(/databases/$(database)/documents/tables/main/dates/$(id)).data.unlock;
         allow get: if visitor() && request.time >= resource.data.unlock;
         allow delete: if moderator();
       }
       match /privateDates/{id} {
+        allow update: if visitor() && resource.data.get('creator','') == request.auth.uid
+          && request.resource.data.creator == resource.data.creator && request.resource.data.city == resource.data.city
+          && resource.data.unlock > request.time && invitation(request.resource.data)
+          && getAfter(/databases/$(database)/documents/tables/main/privateSurprises/$(id)).data.unlock == request.resource.data.unlock;
         allow list: if moderator();
         allow get: if visitor();
         allow create: if visitor() && id.matches('[A-Za-z0-9]{20}') && invitation(request.resource.data)
@@ -96,6 +110,9 @@
         allow delete: if moderator();
       }
       match /privateSurprises/{id} {
+        allow update: if visitor() && resource.data.unlock > request.time && destination(request.resource.data)
+          && get(/databases/$(database)/documents/tables/main/privateDates/$(id)).data.get('creator','') == request.auth.uid
+          && getAfter(/databases/$(database)/documents/tables/main/privateDates/$(id)).data.unlock == request.resource.data.unlock;
         allow create: if visitor() && destination(request.resource.data)
           && request.resource.data.unlock == getAfter(/databases/$(database)/documents/tables/main/privateDates/$(id)).data.unlock;
         allow get: if visitor() && request.time >= resource.data.unlock;

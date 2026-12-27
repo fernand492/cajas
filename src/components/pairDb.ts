@@ -53,12 +53,12 @@ export async function saveEntry(uid:string,data:any,photos:string[]){
   batch.set(target,{...data,photos:ids,at:serverTimestamp(),visible:true});
   await batch.commit();
 }
-export async function secret(uid:string,place:string,when:number,fields:any,hidden:boolean){
+export async function secret(uid:string,place:string,when:number,fields:any,hidden:boolean,extras:any={}){
   const batch=writeBatch(db),target=doc(bucket(uid,hidden?'privateDates':'dates')),unlock=Timestamp.fromMillis(when);
-  batch.set(target,{...fields,unlock});
-  batch.set(ref(uid,hidden?'privateSurprises':'surprises',target.id),{place,unlock});
+  batch.set(target,{...fields,creator:uid,unlock});
+  batch.set(ref(uid,hidden?'privateSurprises':'surprises',target.id),{place,unlock,...extras});
   await batch.commit();
-  return {...fields,unlock,id:target.id,private:hidden};
+  return {...fields,creator:uid,unlock,id:target.id,private:hidden};
 }
 export function startDuo(uid:string,city:string,ids:string[]){
   return setDoc(ref(uid,'games',city),{city,round:crypto.randomUUID(),ids,picks:[],votes:[],winner:null});
@@ -76,7 +76,7 @@ export async function takeTurn(uid:string,game:any,device:string,index:number,ki
     await commit();
   }
 }
-export async function compress(file:File){
+export async function compress(file:File,limit=650000){
   const url=URL.createObjectURL(file);
   try{
     const img=new Image(); img.src=url; await img.decode();
@@ -88,7 +88,7 @@ export async function compress(file:File){
       const ctx=canvas.getContext('2d')!;
       ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);
       const data=canvas.toDataURL('image/jpeg',.81);
-      if(data.length<650000)return data;
+      if(data.length<limit)return data;
     }
   }finally{URL.revokeObjectURL(url)}
   throw Error('Prueba con una foto más pequeña.');
@@ -106,3 +106,10 @@ export async function openPanel(uid:string,pin:string,setup:boolean){
   await setDoc(ref(uid,'panelSessions',uid),{proof,at:serverTimestamp()});
 }
 export const closePanel=(uid:string)=>deleteDoc(ref(uid,'panelSessions',uid));
+
+export async function reviseDate(uid:string,d:any,when:number,fields:any,locked:any){
+  const batch=writeBatch(db),unlock=Timestamp.fromMillis(when);
+  batch.update(ref(uid,d.private?'privateDates':'dates',d.id),{...fields,unlock});
+  batch.update(ref(uid,d.private?'privateSurprises':'surprises',d.id),{...locked,unlock});
+  await batch.commit();
+}
