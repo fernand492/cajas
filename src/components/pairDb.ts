@@ -15,7 +15,7 @@ export const ref=(uid:string,name:string,id:string)=>doc(bucket(uid,name),id);
 export const read=async(uid:string,name:string,id:string)=>{
   const target=ref(uid,name,id);
   // Una transacción genera una consulta nueva, independiente de las escuchas abiertas.
-  const snapshot=name==='surprises'?await runTransaction(db,tx=>tx.get(target)):await getDocFromServer(target);
+  const snapshot=(name==='surprises'||name==='privateSurprises')?await runTransaction(db,tx=>tx.get(target)):await getDocFromServer(target);
   return snapshot.data();
 };
 export function propose(uid:string,item:any){
@@ -53,11 +53,12 @@ export async function saveEntry(uid:string,data:any,photos:string[]){
   batch.set(target,{...data,photos:ids,at:serverTimestamp(),visible:true});
   await batch.commit();
 }
-export async function secret(uid:string,city:string,place:string,when:number,hint:string){
-  const batch=writeBatch(db), target=doc(bucket(uid,'dates')),unlock=Timestamp.fromMillis(when);
-  batch.set(target,{city,hint,unlock});
-  batch.set(ref(uid,'surprises',target.id),{place,unlock});
+export async function secret(uid:string,place:string,when:number,fields:any,hidden:boolean){
+  const batch=writeBatch(db),target=doc(bucket(uid,hidden?'privateDates':'dates')),unlock=Timestamp.fromMillis(when);
+  batch.set(target,{...fields,unlock});
+  batch.set(ref(uid,hidden?'privateSurprises':'surprises',target.id),{place,unlock});
   await batch.commit();
+  return {...fields,unlock,id:target.id,private:hidden};
 }
 export function startDuo(uid:string,city:string,ids:string[]){
   return setDoc(ref(uid,'games',city),{city,round:crypto.randomUUID(),ids,picks:[],votes:[],winner:null});

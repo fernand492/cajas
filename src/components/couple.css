@@ -34,3 +34,43 @@
 .pair .g-sheet article{display:block}
 .pair .g-game>button{margin-top:12px}
 @media(max-width:850px){.pair .g-card{height:clamp(112px,17svh,155px)}}
+
+:root{--book:"Fraunces Variable",Georgia,serif;--reading:"DM Sans Variable",system-ui,sans-serif;--gold:#ffdaa4;--rose:#ffac98}
+body{background:#211419;font-family:var(--reading);color:#fff7e8}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;
+ background:radial-gradient(ellipse at 2% 5%,#8c403357,transparent 55%),radial-gradient(ellipse at 93% 0%,#92512442,transparent 56%),radial-gradient(ellipse at 75% 100%,#6e30454d,transparent 54%),linear-gradient(155deg,#30191e,#1d1318 74%)}
+body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.22;
+ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='164' height='164' viewBox='0 0 164 164'%3E%3Cg fill='%23ffcb88'%3E%3Cpath d='M28 34q0 6 6 6-6 0-6 6 0-6-6-6 6 0 6-6'/%3E%3Ccircle cx='105' cy='96' r='1.5'/%3E%3Ccircle cx='69' cy='150' r='1'/%3E%3C/g%3E%3C/svg%3E");mask-image:linear-gradient(90deg,black,transparent 42%,transparent 58%,black)}
+#root>div.pair:first-child{background:transparent}
+.pair{padding-top:max(12px,env(safe-area-inset-top));padding-bottom:calc(42px + env(safe-area-inset-bottom))}
+.pair>header b{font:500 clamp(20px,4vw,27px)/1.2 var(--book);letter-spacing:-.04em;color:#ffe1b9}
+.pair h1,.pair h2,.pair .mode,.pair .g-sheet h3,.pair .g-card.seen strong,.pair .invitation .dedication{font-family:var(--book);font-weight:500;letter-spacing:-.027em;text-wrap:balance}
+.pair h1{line-height:1.12}
+.pair .g-intro h1{font-size:clamp(29px,7vw,48px)}
+.pair small,.pair .countDate{font-family:var(--reading);letter-spacing:normal}
+.pair .mode small{margin-top:5px;font-weight:450;font-size:15px}
+.pair p,.pair label,.pair .g-intro p{color:#f5e1d5}
+.pair :is(form,article,.mode){background:linear-gradient(140deg,#49282aee,#311e23f5);border:1px solid #ffc38c42;box-shadow:0 12px 26px #16090b30}
+.pair nav,.pair .g-sheet,.pair .g-sheet header{background:#392229}
+.pair nav{border:1px solid #ffce9d36}
+.pair .g-card{background:radial-gradient(ellipse at 50% 67%,color-mix(in srgb,var(--tone) 17%,transparent),transparent 82%),linear-gradient(145deg,#45292e,#291a1f);box-shadow:inset 0 1px #fff2,0 10px 24px #17081042}
+.pair .g-kicker{color:#ffcb98}
+.pair .g-number{color:#ffe0b5}
+.pair :is(input:not([type=checkbox]),textarea,select){background:#21151a;border-color:#ffc6a066;max-width:100%;margin-top:5px}
+.pair input::placeholder,.pair textarea::placeholder{color:#cfb7ad}
+.pair :focus-visible{outline:3px solid #ffd096;outline-offset:3px}
+.pair .invitation{background:radial-gradient(ellipse at top,#70363f,#351d25 75%)}
+.pair .invitation button[disabled]{opacity:.85}
+.pair .invitation .row>*{flex:1 1 152px}
+.pair .invitation input[readonly]{text-overflow:ellipsis}
+.pair .noticeDate:not(.mode,.g-card){margin:0;overflow-wrap:anywhere}
+.pair .g-sheet article,.pair .invitation article{box-shadow:none}
+.pair .invitation h2,.pair .invitation b,.pair .invitation p{min-width:0;overflow-wrap:anywhere}
+@media(max-width:480px){
+ .pair nav button:not(.g-card,.mode){font-size:clamp(13px,3.8vw,15px);padding-inline:1px}
+ .pair .g-intro h1{font-size:clamp(26px,7.4vw,34px)}
+ .pair .g-card{height:clamp(104px,calc((100svh - 376px)/3),148px);min-height:100px}
+ .pair .cities{gap:4px;margin-bottom:6px}
+ .pair :is(input[type=datetime-local],input[type=date]){appearance:none;min-height:46px}
+ .pair .g-gift{font-size:clamp(11px,3.3vw,16px)}
+}

@@ -1,0 +1,15 @@
+.pair .invitation{background:radial-gradient(ellipse at 50% 32%,#662e4d88,transparent 65%),#151629;text-align:center;border-color:#ffcfa044}
+.pair .invitation .dedication{font:italic 21px/1.35 Georgia;color:#ffdbc8;white-space:pre-wrap}
+.pair .noticeDate:not(.mode,.g-card){width:100%;margin-bottom:14px;background:linear-gradient(112deg,#6e3045,#412845);border:1px solid #ffc38c66;overflow-wrap:anywhere}
+.countDate{font:600 24px/1.3 system-ui;font-variant-numeric:tabular-nums;color:#ffdbad}
+.presentDate{justify-self:center;position:relative;width:88px;height:64px;margin:32px 0 4px;border-radius:4px 4px 12px 12px;background:linear-gradient(90deg,#bd3d5a,#fe7892 41%,#ffdc96 41%,#eeb164 59%,#ec4f70 59%,#b83759);box-shadow:0 12px 20px #0004}
+.presentDate i{position:absolute;inset:-12px -6px auto;height:20px;background:linear-gradient(90deg,#f35674 42%,#ffd487 42% 58%,#ff8195 58%);border-radius:5px;box-shadow:0 4px 3px #0003;z-index:2}
+.presentDate i:before,.presentDate i:after{content:'';position:absolute;bottom:18px;left:49%;height:23px;width:32px;border:6px solid #ffd78b;border-radius:70% 50% 70% 0;transform:rotate(-8deg)}
+.presentDate i:after{left:19%;transform:scaleX(-1) rotate(-8deg)}
+.presentDate span{opacity:0;font:38px Georgia;color:#ff97af}
+.openDate i{animation:uncover .7s ease-out forwards}
+.openDate span{animation:floatHeart .65s .15s ease-out forwards}
+@keyframes uncover{to{transform:translate(50px,-56px) rotate(34deg);opacity:0}}
+@keyframes floatHeart{to{transform:translateY(-42px);display:inline-block;opacity:1}}
+.presentDate span{display:inline-block}
+@media(prefers-reduced-motion:reduce){.openDate *{animation:none}}

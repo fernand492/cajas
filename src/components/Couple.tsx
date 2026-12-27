@@ -1,12 +1,15 @@
+import '@fontsource-variable/fraunces';
+import '@fontsource-variable/dm-sans';
 import React,{useEffect,useState} from 'react';
 import {onAuthStateChanged} from 'firebase/auth';
-import {onSnapshot,updateDoc,setDoc,query,where,writeBatch} from 'firebase/firestore';
-import {auth,login,leave,bucket,ref,read,guest,moderate,propose,db,addPlace,saveEntry,secret,startDuo,takeTurn,compress} from './pairDb';
+import {onSnapshot,updateDoc,setDoc,query,where} from 'firebase/firestore';
+import {auth,login,leave,bucket,ref,read,guest,moderate,propose,db,addPlace,saveEntry,startDuo,takeTurn,compress} from './pairDb';
 import {cities,describe,nearest,normalized,summarize} from './coupleModel.mjs';
 import {mix,keyFor} from '../utils/draw.mjs';
 import {GameView} from './PublicGame';
 import {FoodChoice} from '../types';
 import './couple.css';
+import {useInvitations,Invitations,DateNotice} from './Invitations';
 
 const today=()=>new Date().toLocaleDateString('sv-SE');
 const format=(t:number)=>new Date(t).toLocaleString('es-ES',{dateStyle:'medium',timeStyle:'short'});
@@ -40,10 +43,9 @@ export default function Couple({original}:{exit?:()=>void;original:FoodChoice[]}
   const [msg,say]=useState(''),[busy,lock]=useState(false),[selected,select]=useState('');
   const [data,set]=useState<Record<string,any[]>>({});
   const [round,deal]=useState<any>(null),[now,tick]=useState(Date.now);
-  const [gift,unwrap]=useState<Record<string,string>>({});
   const [sync,signal]=useState<Record<string,boolean>>({});
   useEffect(()=>{
-    const timer=setInterval(()=>tick(Date.now()),10000);
+    const timer=setInterval(()=>tick(Date.now()),1000);
     const stops=uid?['places','entries','games','dates',...(admin?['proposals']:[])].map(name=>onSnapshot(name==='entries'?query(bucket(uid,name),where('visible','==',true)):bucket(uid,name),{includeMetadataChanges:true},snap=>{
       signal(old=>({...old,[name]:!snap.metadata.fromCache&&!snap.metadata.hasPendingWrites}));
       set(old=>({...old,[name]:snap.docs.map(d=>({...d.data(),id:d.id}))}));
@@ -57,7 +59,7 @@ export default function Couple({original}:{exit?:()=>void;original:FoodChoice[]}
   const list=Array.from(merged.values()).filter(p=>!p.hidden).filter(p=>p.city===city).map(p=>summarize(p,entries)).sort((a,b)=>a.name.localeCompare(b.name,'es'));
   const find=(id:string)=>list.find(p=>p.id===id);
   const game=data.games?.find(g=>g.city===city);
-  const dates=(data.dates||[]).filter(d=>d.city===city).sort((a,b)=>b.unlock.toMillis()-a.unlock.toMillis());
+  const dates=useInvitations(uid,data.dates||[],go,setCity);
   const shown=list.filter(p=>(!veg||p.veg)&&normalized(p.name+' '+p.address+' '+p.description).includes(normalized(q)));
   function go(next:string){setTab(next);say('');search('');select('');deal(null);window.scrollTo(0,0)}
   function change(c:string){try{localStorage.setItem('gastro:city',c)}catch{}setCity(c);plant(false);go('Sitios')}
@@ -108,6 +110,7 @@ export default function Couple({original}:{exit?:()=>void;original:FoodChoice[]}
     <nav>{['Inicio','Sitios','Jugar','Diario','Citas'].map(t=><button key={t} disabled={busy} aria-pressed={tab===t} onClick={()=>go(t)}>{t}</button>)}</nav>
     {msg&&<p role="alert">{msg}</p>}
     {<main key={city+tab}>
+      {tab==='Inicio'&&<DateNotice dates={dates} now={now} open={d=>{setCity(d.city);dates.remember(d);go('Citas')}}/>}
       {tab==='Inicio'&&(home.options.length?<GameView key={home.id} paired gameData={home} catalog={list} onFiltered={()=>{}} onOpenRateModal={p=>record(p?.id||'')}/>:<button onClick={()=>go('Añadir')}>Propón el primer sitio de {city}</button>)}
       {admin&&tab==='Panel'&&<>
         <h1>Propuestas pendientes</h1>
@@ -219,31 +222,7 @@ export default function Couple({original}:{exit?:()=>void;original:FoodChoice[]}
         </>}
         {game&&game.winner==null&&<button disabled={busy} onClick={()=>{if(window.confirm('¿Reiniciar la partida de ambos móviles?'))run(()=>startDuo(uid,city,mix(game.ids)))}}>Reiniciar partida</button>}
       </>}
-      {tab==='Citas'&&<>
-        <h1>Cita secreta</h1>
-        {dates.map(d=><article key={d.id}>
-          <small>{format(d.unlock.toMillis())}</small>
-          {admin&&<button onClick={()=>run(async()=>{const b=writeBatch(db);for(const n of ['dates','surprises'])b.delete(ref(uid,n,d.id));await b.commit()})}>Retirar cita</button>}
-          <h2>{d.hint||'Tengo una sorpresa para ti'}</h2>
-          {gift[d.id]?card(find(gift[d.id])):<button disabled={busy||now<d.unlock.toMillis()} onClick={()=>run(async()=>{
-            const info=await read(uid,'surprises',d.id);unwrap({...gift,[d.id]:info.place});
-          })}>{now<d.unlock.toMillis()?'Se abrirá a la hora indicada':'Descubrir destino'}</button>}
-        </article>)}
-        <form onSubmit={e=>{
-          const el=e.currentTarget,d=form(e);
-          run(async()=>{
-            const at=new Date(String(d.get('time'))).getTime();
-            if(!(at>Date.now()))throw Error('Elige una fecha futura.');
-            await secret(uid,city,String(d.get('place')),at,String(d.get('hint')).trim());el.reset();
-          },'Cita publicada.');
-        }}>
-          <h2>Preparar sorpresa</h2>
-          <label>Destino<select name="place" required><option value="">Elige un sitio de {city}</option>{list.filter(p=>!veg||p.veg).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-          <label>Cuándo se puede abrir<input name="time" type="datetime-local" required/></label>
-          <label>Pista visible para todos. Cualquiera verá el destino cuando llegue la hora.<textarea maxLength={250} name="hint" placeholder="El sábado, a las ocho. Ponte algo cómodo…"/></label>
-          <button className="hot" disabled={busy}>Preparar cita</button>
-        </form>
-      </>}
+      {tab==='Citas'&&<Invitations {...{uid,city,dates,run,busy,list,veg,now,admin,card,find}}/>}
     </main>}
   </div>
 }

@@ -46,19 +46,36 @@
           && id in getAfter(/databases/$(database)/documents/tables/main/entries/$(request.resource.data.entry)).data.photos;
         allow get: if visitor() && get(/databases/$(database)/documents/tables/main/entries/$(resource.data.entry)).data.visible == true;
       }
+      function invitation(d) {
+        return d.keys().hasOnly(['city','hint','unlock','from','dedication','outfit'])
+          && city(d) && short(d.hint,250) && d.unlock is timestamp && d.unlock > request.time
+          && short(d.get('from',''),40) && short(d.get('dedication',''),300) && short(d.get('outfit',''),120);
+      }
+      function destination(d) {
+        return d.keys().hasOnly(['place','unlock']) && short(d.place,1100)
+          && d.unlock is timestamp && d.unlock > request.time;
+      }
       match /dates/{id} {
         allow read: if visitor();
-        allow create: if visitor() && request.resource.data.keys().hasOnly(['city','hint','unlock'])
-          && city(request.resource.data) && short(request.resource.data.hint,250) && request.resource.data.unlock is timestamp
-          && request.resource.data.unlock > request.time
+        allow create: if visitor() && invitation(request.resource.data)
           && getAfter(/databases/$(database)/documents/tables/main/surprises/$(id)).data.unlock == request.resource.data.unlock;
         allow delete: if moderator();
       }
       match /surprises/{id} {
-        allow create: if visitor() && request.resource.data.keys().hasOnly(['place','unlock'])
-          && short(request.resource.data.place,1100) && request.resource.data.unlock is timestamp
-          && request.resource.data.unlock > request.time
+        allow create: if visitor() && destination(request.resource.data)
           && request.resource.data.unlock == getAfter(/databases/$(database)/documents/tables/main/dates/$(id)).data.unlock;
+        allow get: if visitor() && request.time >= resource.data.unlock;
+        allow delete: if moderator();
+      }
+      match /privateDates/{id} {
+        allow get: if visitor();
+        allow create: if visitor() && id.matches('[A-Za-z0-9]{20}') && invitation(request.resource.data)
+          && getAfter(/databases/$(database)/documents/tables/main/privateSurprises/$(id)).data.unlock == request.resource.data.unlock;
+        allow delete: if moderator();
+      }
+      match /privateSurprises/{id} {
+        allow create: if visitor() && destination(request.resource.data)
+          && request.resource.data.unlock == getAfter(/databases/$(database)/documents/tables/main/privateDates/$(id)).data.unlock;
         allow get: if visitor() && request.time >= resource.data.unlock;
         allow delete: if moderator();
       }
