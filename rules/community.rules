@@ -43,20 +43,47 @@
         allow read: if visitor();
         allow write: if moderator();
       }
-      function entry(d) {
-        return d.keys().hasOnly(['city','place','date','note','score','at','photos','visible','title'])
+      // Entries (shared public table): legacy records have no kind; new memories and reviews are
+      // distinguished by immutable kind. Reviews carry a self-declared public nickname, not an account.
+      // creator is the opaque, immutable Firebase UID that controls editing, not the display name.
+      // memoryNote separates annotations on older mixed photo/review entries. Visibility controls are admin-only.
+      function entryFields(d) {
+        return d.keys().hasOnly(['city','place','date','note','score','at','photos','visible','title','creator','kind','authorName','memoryNote','reviewHidden','memoryHidden'])
+          && d.keys().hasAll(['city','place','date','note','score','at','photos','visible'])
           && short(d.get('title',''),90) && city(d) && short(d.place,1100) && short(d.date,10) && short(d.note,2000)
-          && d.score is number && d.score>=0 && d.score<=10 && d.at == request.time && d.visible == true
+          && d.score is number && d.score>=0 && d.score<=10 && (d.score==0 || d.place.size()>0)
+          && d.at is timestamp && d.visible is bool
+          && (!('creator' in d) || (short(d.creator,128) && d.creator.size()>0))
+          && (!('kind' in d) || (d.kind in ['review','memory'] && 'creator' in d))
+          && (d.get('kind','')=='review'
+            ? ('authorName' in d && short(d.authorName,40) && d.authorName.matches('.*[^[:space:]].*') && d.place.size()>0 && d.photos.size()==0)
+            : !('authorName' in d))
+          && (d.get('kind','')!='memory' || d.score==0)
+          && (!('memoryNote' in d) || (!('kind' in d) && d.place.size()>0 && short(d.memoryNote,2000)))
+          && (!('reviewHidden' in d) || (!('kind' in d) && d.reviewHidden is bool))
+          && (!('memoryHidden' in d) || (!('kind' in d) && d.memoryHidden is bool))
           && d.photos is list && d.photos.size()<=4
           && (d.photos.size()<1 || short(d.photos[0],20))
           && (d.photos.size()<2 || short(d.photos[1],20))
           && (d.photos.size()<3 || short(d.photos[2],20))
           && (d.photos.size()<4 || short(d.photos[3],20));
       }
+      function entry(d) {
+        return entryFields(d) && d.at == request.time && d.visible == true
+          && (!('creator' in d) || d.creator == request.auth.uid)
+          && !d.keys().hasAny(['reviewHidden','memoryHidden','memoryNote'])
+          && (d.get('kind','')!='review' || d.score>=1);
+      }
       match /entries/{id} {
         allow create: if visitor() && entry(request.resource.data);
         allow read: if visitor() && resource.data.visible == true;
-        allow update: if moderator();
+        allow update: if entryFields(request.resource.data) && (
+          (visitor() && resource.data.visible == true
+            && resource.data.get('creator','') == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title','note','score','authorName','memoryNote']))
+          || (moderator() && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['title','note','score','authorName','memoryNote','photos','visible','reviewHidden','memoryHidden']))
+        );
       }
       match /photos/{id} {
         allow delete: if moderator();

@@ -7,12 +7,23 @@ export function nearest(lat,lon){
 export const describe=p=>p.description?.trim() ||
   (p.cuisine ? 'En '+(p.address||p.city||'Cádiz')+' encontrarás '+p.cuisine.replaceAll(' & ',' y ').toLowerCase()+'.' : 'Un lugar para descubrir juntos en '+(p.address||p.city||'Cádiz')+'.');
 export const normalized=s=>s.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ');
+// Old entries combined a visit, an opinion and photographs. Keep all their data,
+ // but separate the two views without guessing an author's identity.
+export const hasOpinion=e=>!!e.place&&(e.kind==='review'||(!e.kind&&(e.score>0||!!e.note?.trim())));
+export const isOpinion=e=>hasOpinion(e)&&!e.reviewHidden;
+export const isMemory=e=>!e.memoryHidden&&e.kind!=='review'&&(!hasOpinion(e)||!!(e.title?.trim()||e.photos?.length||e.memoryNote?.trim()));
+export const memoryText=e=>hasOpinion(e)?e.memoryNote||'':e.note||'';
 export function summarize(p,entries){
   const visits=entries.filter(e=>e.place===p.id);
-  const scored=visits.filter(e=>e.score>0);
-  const n=p.previousCount||0;
-  const total=scored.reduce((sum,e)=>sum+e.score,0)+n*(p.previousScore||0);
-  return {...p,visited:!!(p.visited||n||visits.length),mean:total?Number((total/(scored.length+n)).toFixed(1)):0};
+  const opinions=visits.filter(isOpinion);
+  const scored=opinions.filter(e=>Number.isFinite(e.score)&&e.score>0&&e.score<=10);
+  const previousCount=Math.max(0,Number(p.previousCount)||0);
+  const previousScore=Number(p.previousScore)||0;
+  const previousScored=previousScore>0&&previousScore<=10?previousCount:0;
+  const scoredCount=scored.length+previousScored;
+  const total=scored.reduce((sum,e)=>sum+e.score,0)+previousScored*previousScore;
+  return {...p,visited:!!(p.visited||previousCount||visits.length),mean:scoredCount?Number((total/scoredCount).toFixed(1)):0,
+    opinionCount:opinions.length+previousCount,scoredCount,previousCount,previousScore};
 }
 export function play(game,device,index,kind,random=Math.random){
   if(!game || game.winner!=null || !Number.isInteger(index)||index<0||index>=game.ids.length)throw Error('Esta partida ha cambiado.');

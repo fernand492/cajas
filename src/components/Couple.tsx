@@ -4,7 +4,7 @@ import React,{useEffect,useState,useRef} from 'react';
 import {onAuthStateChanged} from 'firebase/auth';
 import {runTransaction,writeBatch,onSnapshot,updateDoc,setDoc,query,where} from 'firebase/firestore';
 import {auth,login,leave,openPanel,closePanel,bucket,ref,read,guest,moderate,propose,db,addPlace,saveEntry,startDuo,takeTurn,compress} from './pairDb';
-import {resolvedPlace,cities,describe,nearest,normalized,summarize} from './coupleModel.mjs';
+import {resolvedPlace,cities,describe,nearest,normalized,summarize,hasOpinion,isOpinion,isMemory,memoryText} from './coupleModel.mjs';
 import {mix,keyFor} from '../utils/draw.mjs';
 import {GameView} from './PublicGame';
 import {GiftBox} from './GiftBox';
@@ -17,6 +17,10 @@ import {Standalone,useInvitations,Invitations,DateNotice} from './Invitations';
 
 const today=()=>new Date().toLocaleDateString('sv-SE');
 const format=(t:number)=>new Date(t).toLocaleString('es-ES',{dateStyle:'medium',timeStyle:'short'});
+const nickname=()=>{try{return localStorage.getItem('mesa:apodo')||''}catch{return ''}};
+const rememberNickname=(name:string)=>{try{localStorage.setItem('mesa:apodo',name)}catch{}};
+const reviewCount=(n:number)=>n===1?'1 opinión':n+' opiniones';
+const scoreLabel=(score:number)=>score.toLocaleString('es-ES',{maximumFractionDigits:1})+'/10';
 const message=(err:any)=>err.code?.startsWith('auth/')?'No se pudo iniciar sesión. Comprueba la conexión y los permisos del navegador.':
   err.code==='permission-denied'?'Acceso restringido. Comprueba los permisos o la hora de apertura.':
   err.code?'No se pudo sincronizar. Comprueba la conexión y vuelve a intentarlo.':err.message;
@@ -39,26 +43,35 @@ function Album({uid,ids,entry,admin,run,auto=false}:any){
     }}>Quitar foto</button>}</div>)}</div>{active>=0&&<div className='photoViewer' role='dialog' aria-modal='true' aria-label='Foto ampliada' onClick={()=>zoom(-1)}><button type='button' autoFocus onClick={()=>zoom(-1)}>Cerrar foto</button><img src={images[active]} alt={'Recuerdo '+(active+1)}/><div className='row' onClick={e=>e.stopPropagation()}><button disabled={active===0} onClick={()=>zoom(i=>i-1)}>Anterior</button><button disabled={active===images.length-1} onClick={()=>zoom(i=>i+1)}>Siguiente</button></div></div>}</>;
 }
 
-// Edits change only the text, title (when shown) and score, never the photos or date.
-function EntryEditor({entry,from,close,save}:{entry:any;from:'opinion'|'memory';close:()=>void;save:(fields:{note:string;score:number;title?:string})=>Promise<void>}){
+// Each editor changes only its own part of the record, never the date or photo references.
+type EntryFields=Record<string,string|number>;
+function EntryEditor({entry,from,close,save}:{entry:any;from:'opinion'|'memory';close:()=>void;save:(fields:EntryFields)=>Promise<void>}){
   const dialog=useRef<HTMLDialogElement>(null),[saving,setSaving]=useState(false),[error,setError]=useState('');
   useEffect(()=>{const el=dialog.current;if(el&&!el.open)el.showModal();return ()=>{if(el?.open)el.close()}},[]);
-  const title=from==='opinion'?'Editar opinión':'Editar recuerdo';
+  const opinion=from==='opinion',title=opinion?'Editar opinión':'Editar recuerdo';
+  const canName=opinion&&entry.kind==='review',noteKey=!opinion&&hasOpinion(entry)?'memoryNote':'note';
   return <dialog ref={dialog} className="g-sheet entryEditor" aria-label={title} onCancel={e=>{e.preventDefault();if(!saving)close()}}>
     <div><header><h2>{title}</h2><button disabled={saving} onClick={close} aria-label="Cerrar editor">✕</button></header>
       <form onSubmit={async e=>{
         e.preventDefault();if(saving)return;setSaving(true);setError('');
         try{
-          const d=new FormData(e.currentTarget),note=String(d.get('note')||'').trim(),score=entry.place?Number(d.get('score')):0;
-          const fields:{note:string;score:number;title?:string}={note,score};
-          if(from==='memory')fields.title=String(d.get('title')||'').trim();
-          if(!entry.place&&!note&&!(fields.title??entry.title)&&!entry.photos?.length)throw Error('Conserva algún texto o foto en este recuerdo.');
+          const d=new FormData(e.currentTarget),note=String(d.get('note')||'').trim();
+          const fields:EntryFields={[noteKey]:note};
+          if(opinion){
+            fields.score=Number(d.get('score'));
+            if(canName){fields.authorName=String(d.get('authorName')||'').trim();if(!fields.authorName)throw Error('Escribe tu nombre o apodo.');}
+            if(!fields.score&&!note)throw Error('Conserva una puntuación o comentario.');
+          }else{
+            fields.title=String(d.get('title')||'').trim();
+            if(!note&&!fields.title&&!entry.photos?.length&&!entry.place)throw Error('Conserva algún texto o foto en este recuerdo.');
+          }
           await save(fields);close();
         }catch(e){setError(message(e))}finally{setSaving(false)}
       }}>
-        {from==='memory'&&<label>Título del recuerdo<input name="title" defaultValue={entry.title||''} maxLength={90}/></label>}
-        {!!entry.place&&<label>Valoración del 1 al 10<input type="number" step="0.1" min="1" max="10" name="score" defaultValue={entry.score||''} placeholder="Opcional"/></label>}
-        <label>Comentario<textarea name="note" maxLength={2000} rows={5} defaultValue={entry.note||''}/></label>
+        {!opinion&&<label>Título del recuerdo<input name="title" defaultValue={entry.title||''} maxLength={90}/></label>}
+        {canName&&<label>Nombre o apodo<input name="authorName" required maxLength={40} defaultValue={entry.authorName||''}/></label>}
+        {opinion&&<label>Valoración del 1 al 10<input type="number" step="0.1" min="1" max="10" name="score" defaultValue={entry.score||''} placeholder="Opcional"/></label>}
+        <label>Comentario<textarea name="note" maxLength={2000} rows={5} defaultValue={entry[noteKey]||''}/></label>
         {entry.photos?.length>0&&<small>Se conservarán las fotos y la fecha original.</small>}
         {error&&<p role="alert">{error}</p>}
         <div className="row"><button type="button" disabled={saving} onClick={close}>Cancelar</button><button type="submit" className="hot" disabled={saving}>{saving?'Guardando…':'Guardar cambios'}</button></div>
@@ -121,6 +134,7 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
   const [albumMode,setAlbumMode]=useState('Cronología'),[albumCity,setAlbumCity]=useState('Actual'),[albumMonth,setAlbumMonth]=useState(''),[albumLimit,setAlbumLimit]=useState(12);
   const [data,set]=useState<Record<string,any[]>>({});
   const [mode,setMode]=useState<'Clásico'|'Aventura'|'Tú y yo'>('Clásico'),[now,tick]=useState(Date.now);
+  const [ratedOnly,setRatedOnly]=useState(false),[openOpinion,setOpenOpinion]=useState('');
   const [entryEdit,setEntryEdit]=useState<{entry:any;from:'opinion'|'memory'}|null>(null);
   const [homeFrozen,freezeHome]=useState<any>(null),[homeNonce,reshuffle]=useState(0);
   const [sync,signal]=useState<Record<string,boolean>>({});
@@ -141,10 +155,10 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
   const find=(id:string)=>list.find(p=>p.id===id);
   const game=data.games?.find(g=>g.city===city);
   const dates=useInvitations(uid,data.dates||[],go,setCity);
-  const shown=list.filter(p=>(!veg||p.veg)&&normalized(p.name+' '+p.address+' '+p.description).includes(normalized(q)));
+  const shown=list.filter(p=>(!veg||p.veg)&&(!ratedOnly||p.opinionCount>0||p.previousNotes)&&normalized(p.name+' '+p.address+' '+p.description).includes(normalized(q)));
   function clearDraft(){if(draft){setDraft(null);try{sessionStorage.removeItem('mesa:recuerdo:cita');history.replaceState(null,'',location.pathname+location.search)}catch{}}}
   function resetDraw(){freezeHome(null);reshuffle(n=>n+1);say('')}
-  function go(next:string){if(next!=='Recuerdo')clearDraft();if(next==='Jugar'&&tab!=='Jugar')setMode('Clásico');setTab(next);say('');search('');select('');setEntryEdit(null);resetDraw();window.scrollTo(0,0)}
+  function go(next:string){if(next!=='Recuerdo')clearDraft();if(next==='Jugar'&&tab!=='Jugar')setMode('Clásico');setTab(next);say('');search('');select('');setOpenOpinion('');setEntryEdit(null);resetDraw();window.scrollTo(0,0)}
   function change(c:string){try{localStorage.setItem('gastro:city',c)}catch{}setCity(c);plant(false);go(tab==='Jugar'?'Jugar':'Sitios')}
   async function run(task:()=>Promise<any>,done=''){
     if(busy)return;
@@ -161,18 +175,32 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
     },()=>say('No se pudo consultar la ubicación. Elige Cádiz o Sevilla.'),{timeout:8000});
   }
   const record=(id:string)=>{clearDraft();go('Recuerdo');select(id)};
+  const review=(id:string)=>{if(!find(id))return;clearDraft();go('Valoración');select(id)};
+  function returnToOpinion(id:string){go('Sitios');search(find(id)?.name||'');setRatedOnly(false);plant(false);setOpenOpinion(id)}
+  function hideOpinion(e:any){if(confirm('¿Retirar esta opinión? Si tiene fotos o un recuerdo, se conservarán.'))run(()=>updateDoc(ref(uid,'entries',e.id),isMemory(e)?{reviewHidden:true}:{visible:false}),'Opinión retirada.')}
+  function hideMemory(e:any){if(confirm('¿Ocultar este recuerdo? Si tiene una opinión asociada, seguirá en Sitios.'))run(()=>updateDoc(ref(uid,'entries',e.id),hasOpinion(e)&&!e.reviewHidden?{memoryHidden:true}:{visible:false}),'Recuerdo ocultado.')}
   const options=list.map(p=><option key={p.id} value={p.id}>{p.name} · {p.address}</option>);
   const canEdit=(e:any)=>!!uid&&(admin||e.creator===uid);
   function editButton(e:any,from:'opinion'|'memory'){return canEdit(e)?<button type="button" className="editOpinion" disabled={busy} onClick={()=>setEntryEdit({entry:e,from})}>{from==='opinion'?'Editar opinión':'Editar recuerdo'}</button>:null}
   function card(p:any){
     if(!p)return <p>No se encuentra la ficha.</p>;
-    const opinions=allEntries.filter(e=>e.place===p.id&&(e.score>0||e.note?.trim()));
+    const opinions=allEntries.filter(e=>e.place===p.id&&isOpinion(e));
+    const hasOpinions=opinions.length>0||p.previousCount>0||!!p.previousNotes;
     const url=/^https?:\/\//i.test(p.mapsUrl||'')?p.mapsUrl:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent([p.name,p.address,p.city].join(' '));
-    return <article key={p.id}>
-      <small>{p.address} {p.mean>0?' · ★ '+p.mean+'/10':''}{p.veg?' · Vegetariano':''}</small>
-      <h2>{p.name}</h2><p>{describe(p)}</p>{p.previousNotes&&<details><summary>Notas anteriores</summary>{p.previousNotes}</details>}
-      {!!opinions.length&&<details className="placeOpinions"><summary>Ver opiniones ({opinions.length})</summary><div>{opinions.map(e=><section key={e.id} className="placeOpinion"><small>{new Date(e.date+'T12:00:00').toLocaleDateString('es-ES',{dateStyle:'long'})}{e.score>0?' · ★ '+e.score+'/10':''}</small>{e.note&&<p>{e.note}</p>}{editButton(e,'opinion')}</section>)}</div></details>}
-      <div className="row"><button onClick={()=>record(p.id)}>Valorar o añadir visita</button><a href={url} target="_blank" rel="noopener noreferrer">Mapa ↗</a>
+    return <article key={p.id} className="placeCard">
+      <small>{p.address}{p.veg?' · Vegetariano':''}</small>
+      <h2>{p.name}</h2><p>{describe(p)}</p>
+      {hasOpinions?<details className="placeOpinions" open={openOpinion===p.id?true:undefined} onToggle={e=>{if(openOpinion===p.id&&!e.currentTarget.open)setOpenOpinion('')}}>
+        <summary><span className="reviewSummary"><span>{p.mean>0?<b className="ratingScore">★ {scoreLabel(p.mean)}</b>:<b>Sin puntuación</b>} </span><span className="reviewLink">{p.opinionCount>0?`Ver opiniones (${p.opinionCount})`:'Ver opiniones anteriores'}</span></span></summary>
+        <div>{opinions.map(e=><section key={e.id} className="placeOpinion">
+          <div className="opinionHeader"><strong>{e.authorName?.trim()||'Sin autor identificado'}</strong>{e.score>0?<b className="ratingScore">★ {scoreLabel(e.score)}</b>:<small>Sin puntuación</small>}</div>
+          <small>{new Date(e.date+'T12:00:00').toLocaleDateString('es-ES',{dateStyle:'long'})}</small>
+          {e.note&&<p>{e.note}</p>}
+          <div className="opinionActions">{editButton(e,'opinion')}{admin&&e.score>0&&<button onClick={()=>{if(confirm('¿Quitar solo la puntuación y conservar el comentario?'))run(()=>updateDoc(ref(uid,'entries',e.id),{score:0}),'Valoración retirada.')}}>Quitar valoración</button>}{admin&&<button onClick={()=>hideOpinion(e)}>Retirar opinión</button>}</div>
+        </section>)}
+        {(p.previousCount>0||p.previousNotes)&&<section className="placeOpinion historicalOpinion"><strong>Opiniones anteriores · Sin autor identificado</strong>{p.previousCount>0&&<small>{reviewCount(p.previousCount)}{p.previousScore>0?' · Media '+scoreLabel(p.previousScore):''} · Histórico</small>}{p.previousNotes&&<p>{p.previousNotes}</p>}{p.previousCount>0&&<small>No se guardaron las puntuaciones individuales de este resumen.</small>}</section>}</div>
+      </details>:<small className="unrated">Aún sin opiniones</small>}
+      <div className="row"><button className="hot" onClick={()=>review(p.id)}>Valorar</button><button onClick={()=>record(p.id)}>Guardar recuerdo</button><a href={url} target="_blank" rel="noopener noreferrer">Mapa ↗</a>
       {admin&&<><button onClick={()=>{go('Editar');select(p.id)}}>Editar ficha y notas</button>
       <button onClick={()=>{if(confirm('¿Retirar este sitio del catálogo?'))run(()=>setDoc(ref(uid,'places',p.id),{hidden:true},{merge:true}))}}>Retirar</button></>}</div>
     </article>
@@ -181,7 +209,7 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
   const form=(e:React.FormEvent<HTMLFormElement>)=>{e.preventDefault();return new FormData(e.currentTarget)};
   const upcoming=admin?[...(data.dates||[]),...(data.privateDates||[]).map(d=>({...d,private:true}))].filter(d=>d.unlock.toMillis()>now).sort((a,b)=>a.unlock.toMillis()-b.unlock.toMillis()):[];
   const pending=(admin?data.proposals||[]:[]).filter(p=>!p.status&&p.createdAt).sort((a,b)=>a.createdAt.toMillis()-b.createdAt.toMillis());
-  const journal=(albumCity==='Todas'?allEntries:allEntries.filter(e=>e.city===(albumCity==='Actual'?city:albumCity))).filter(e=>!albumMonth||e.date.startsWith(albumMonth)).filter(e=>albumMode!=='Álbum'||e.photos?.length);
+  const journal=(albumCity==='Todas'?allEntries:allEntries.filter(e=>e.city===(albumCity==='Actual'?city:albumCity))).filter(isMemory).filter(e=>!albumMonth||e.date.startsWith(albumMonth)).filter(e=>albumMode!=='Álbum'||e.photos?.length);
   const pool=list.filter(p=>(!veg||p.veg)&&(mode!=='Aventura'||!p.visited));
   const home=React.useMemo(()=>({id:crypto.randomUUID(),creatorName:'Nuestra mesa',title:mode==='Aventura'?'¿Qué sitio nuevo descubrimos?':'¿Dónde comemos hoy?',createdAt:Date.now(),options:mix(pool).slice(0,5).map(p=>({...p,review:p.mean?{score:p.mean}:undefined}))}),[city,mode,homeNonce,JSON.stringify(pool)]);
   const homeDraw=homeFrozen||home;
@@ -199,7 +227,7 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
       {tab==='Jugar'&&<>
         <div className="gameModes" role="group" aria-label="Modalidades de juego">{(['Clásico','Aventura','Tú y yo'] as const).map(m=><button type="button" key={m} disabled={busy} aria-pressed={mode===m} onClick={()=>{if(mode!==m){setMode(m);resetDraw()}}}>{m}</button>)}</div>
         {mode!=='Tú y yo'&&<>
-          {homeDraw.options.length?<GameView key={homeDraw.id} paired gameData={homeDraw} catalog={list} onStart={()=>freezeHome(homeDraw)} onFiltered={()=>{}} onOpenRateModal={p=>record(p?.id||'')}/>:<p>{!ready?'Cargando las cajas de '+city+'…':mode==='Aventura'?'No quedan sitios sin visitar para esta selección. Prueba Clásico o cambia el filtro.':'No hay sitios para esta selección. Cambia el filtro o añade uno.'}</p>}
+          {homeDraw.options.length?<GameView key={homeDraw.id} paired gameData={homeDraw} catalog={list} onStart={()=>freezeHome(homeDraw)} onFiltered={()=>{}} onOpenRateModal={p=>review(p?.id||'')}/>:<p>{!ready?'Cargando las cajas de '+city+'…':mode==='Aventura'?'No quedan sitios sin visitar para esta selección. Prueba Clásico o cambia el filtro.':'No hay sitios para esta selección. Cambia el filtro o añade uno.'}</p>}
           <div className="row homeActions"><button disabled={busy||!pool.length} onClick={resetDraw}><Shuffle size={17}/> Nuevo sorteo</button></div>
         </>}
         {(mode!=='Tú y yo'||!game||game.winner!=null)&&<label className="gameFilter"><input type="checkbox" checked={veg} onChange={e=>{plant(e.target.checked);resetDraw()}}/> Solo con opciones vegetarianas</label>}
@@ -233,7 +261,7 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
               if(ok&&Array.from(merged.values()).some(a=>!a.hidden&&a.city===p.city&&normalized(a.name)===normalized(p.name)&&normalized(a.address)===normalized(p.address)))throw Error('Este sitio ya está en el catálogo.');
               await moderate(uid,p.id,ok)
             },ok?'Sitio publicado.':'Propuesta rechazada.')}>{ok?'Aprobar':'Rechazar'}</button>)}</div></article>})}
-        <div className="row"><button onClick={()=>go('Sitios')}>Editar sitios y notas</button><button onClick={()=>go('Diario')}>Gestionar valoraciones y fotos</button></div>
+        <div className="row"><button onClick={()=>go('Sitios')}>Gestionar sitios y opiniones</button><button onClick={()=>go('Diario')}>Gestionar recuerdos y fotos</button></div>
         <h2>Citas pendientes</h2>
         {upcoming.length===0&&<p>No hay citas pendientes.</p>}
         {upcoming.map(d=><article key={String(d.private)+d.id}>
@@ -250,7 +278,7 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
       {tab==='Sitios'&&<>
         <div className="row"><h1>{city} <small>{list.length}</small></h1><button className="hot" onClick={()=>go('Añadir')}>+ Añadir sitio</button></div>
         <input aria-label="Buscar" type="search" value={q} placeholder="Buscar por nombre, zona o descripción" onChange={e=>search(e.target.value)}/>
-        <label><input type="checkbox" checked={veg} onChange={e=>plant(e.target.checked)}/> Con opciones vegetarianas</label>
+        <div className="siteFilters"><label><input type="checkbox" checked={veg} onChange={e=>plant(e.target.checked)}/> Con opciones vegetarianas</label><label><input type="checkbox" checked={ratedOnly} onChange={e=>setRatedOnly(e.target.checked)}/> Con opiniones</label></div>
         {shown.map(card)}
         {!shown.length&&<p>{list.length?'No hay coincidencias.':'Aún no hay sitios en '+city+'. Puedes proponer el primero.'}</p>}
 
@@ -284,25 +312,43 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
         <div className="journalControls"><div className="row">{['Cronología','Álbum'].map(m=><button key={m} aria-pressed={albumMode===m} onClick={()=>{setAlbumMode(m);setAlbumLimit(12)}}>{m}</button>)}</div><div className="row"><label>Zona<select value={albumCity} onChange={e=>{setAlbumCity(e.target.value);setAlbumLimit(12)}}><option value="Actual">{city} (actual)</option><option value="Todas">Todas</option>{cities.map(c=><option key={c}>{c}</option>)}</select></label><label>Mes<input type="month" value={albumMonth} onChange={e=>{setAlbumMonth(e.target.value);setAlbumLimit(12)}}/></label></div></div>
         {!journal.length&&<p>{albumMode==='Álbum'?'No hay fotografías en esta selección.':'Guardad cualquier momento, con o sin restaurante.'}</p>}
         {journal.slice(0,albumLimit).map(e=><article key={e.id} className="memoryCard">
-          <small>{new Date(e.date+'T12:00:00').toLocaleDateString('es-ES',{dateStyle:'long'})} · {e.city}{e.score?' · ★ '+e.score+'/10':''}</small>
-          <h2>{merged.get(e.place)?.name||e.title||'Un momento juntos'}</h2><p>{e.note}</p>
+          <small>{new Date(e.date+'T12:00:00').toLocaleDateString('es-ES',{dateStyle:'long'})} · {e.city}</small>
+          <h2>{e.title||merged.get(e.place)?.name||'Un momento juntos'}</h2>{e.title&&merged.get(e.place)?.name&&<small>{merged.get(e.place)?.name}</small>}{memoryText(e)&&<p>{memoryText(e)}</p>}
           <Album key={JSON.stringify(e.photos)} uid={uid} entry={e.id} ids={e.photos} admin={admin} run={run} auto={albumMode==='Álbum'}/>
           {editButton(e,'memory')}
-          {admin&&e.score>0&&<button onClick={()=>{if(confirm('¿Quitar solo la puntuación y conservar el resto del recuerdo?'))run(()=>updateDoc(ref(uid,'entries',e.id),{score:0}),'Valoración retirada.')}}>Quitar valoración</button>}{admin&&<button onClick={()=>{if(confirm('¿Ocultar el recuerdo completo?'))run(()=>updateDoc(ref(uid,'entries',e.id),{visible:false}))}}>Ocultar publicación</button>}
+          {admin&&<button onClick={()=>hideMemory(e)}>Ocultar publicación</button>}
         </article>)}
         {journal.length>albumLimit&&<button onClick={()=>setAlbumLimit(n=>n+12)}>Ver más recuerdos</button>}
       </>}
+      {tab==='Valoración'&&find(selected)&&<form onSubmit={e=>{
+        const d=form(e),place=selected;
+        run(async()=>{
+          const authorName=String(d.get('authorName')||'').trim(),score=Number(d.get('score')),note=String(d.get('note')||'').trim();
+          if(!authorName||authorName.length>40)throw Error('Escribe un nombre o apodo de hasta 40 caracteres.');
+          if(!Number.isFinite(score)||score<1||score>10)throw Error('La puntuación debe estar entre 1 y 10.');
+          await saveEntry(uid,{city,place,title:'',date:String(d.get('date')),note,score,kind:'review',authorName},[]);
+          rememberNickname(authorName);returnToOpinion(place);
+        },'Opinión publicada.');
+      }}>
+        <div className="row"><h1>Valorar</h1><button type="button" onClick={()=>returnToOpinion(selected)}>Volver</button></div>
+        <h2>{find(selected)?.name}</h2>
+        <label>Nombre o apodo<input name="authorName" required maxLength={40} defaultValue={nickname()} placeholder="Como quieres aparecer" autoComplete="nickname"/></label>
+        <small>Este nombre se verá junto a tu opinión. No necesitas una cuenta.</small>
+        <label>Valoración del 1 al 10<input name="score" type="number" step="0.1" min="1" max="10" required placeholder="Ej. 8,5" inputMode="decimal"/></label>
+        <label>Comentario<textarea name="note" maxLength={2000} rows={4} placeholder="¿Qué tal la experiencia?"/></label>
+        <label>Fecha<input type="date" name="date" defaultValue={today()} max={today()} required/></label>
+        <button disabled={busy} className="hot">{busy?'Guardando…':'Publicar opinión'}</button>
+      </form>}
       {tab==='Recuerdo'&&<form onSubmit={e=>{
         const d=form(e);
         run(async()=>{
           const files=d.getAll('photos').filter((file):file is File=>file instanceof File&&file.size>0);
           if(files.length>4)throw Error('Selecciona hasta cuatro fotos por recuerdo.');
-          const score=Number(d.get('score')),note=String(d.get('note')).trim(),title=String(d.get('title')||'').trim();
-          if(!selected&&score)throw Error('Elige un restaurante para guardar una puntuación.');
+          const note=String(d.get('note')||'').trim(),title=String(d.get('title')||'').trim();
           if(!selected&&!note&&!files.length&&!title)throw Error('Añade una foto o un comentario.');
           const photos:string[]=[];
           for(const file of files)photos.push(await compress(file));
-          await saveEntry(uid,{city,place:selected,title,date:String(d.get('date')),note,score,at:Date.now()},photos);
+          await saveEntry(uid,{city,place:selected,title,date:String(d.get('date')),note,score:0,kind:'memory',at:Date.now()},photos);
           go('Diario');
         },'Recuerdo publicado.');
       }}>
@@ -310,10 +356,9 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
         <label>Título del recuerdo<input name='title' maxLength={90} defaultValue={draft?.title||''} placeholder='Un momento especial'/></label>
         <label>Restaurante opcional<select value={selected} onChange={e=>select(e.target.value)}><option value="">Un momento cualquiera</option>{options}</select></label>
         <label>Fecha<input type="date" name="date" defaultValue={draft?.date||today()} max={today()} required/></label>
-        {selected&&<label>Valoración del 1 al 10<input type="number" step="0.1" min="1" max="10" name="score" placeholder="Opcional"/></label>}
         <label>Comentario<textarea name="note" maxLength={2000} defaultValue={draft?.note||''}/></label>
         <label>Fotos de cualquier momento<input type="file" name="photos" multiple accept="image/*"/></label>
-        <small>Hasta 4 fotos. Cualquier persona con el enlace podrá ver las fotos, la valoración y el comentario.</small>
+        <small>Hasta 4 fotos. Cualquier persona con el enlace podrá ver las fotos y las anotaciones.</small>
         <button disabled={busy} className="hot">{busy?'Guardando…':'Publicar recuerdo'}</button>
       </form>}
       {tab==='Jugar'&&mode==='Tú y yo'&&<>
@@ -346,7 +391,7 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
       await runTransaction(db,async tx=>{
         const target=ref(uid,'entries',e.id),current=(await tx.get(target)).data();
         if(!current||!current.visible)throw Error('Esta publicación ya no está disponible.');
-        if(current.note!==e.note||current.score!==e.score||('title' in fields&&current.title!==e.title))throw Error('La publicación ha cambiado. Cierra el editor y vuelve a abrirlo.');
+        if(Object.keys(fields).some(key=>current[key]!==e[key]))throw Error('La publicación ha cambiado. Cierra el editor y vuelve a abrirlo.');
         tx.update(target,fields);
       });
       say('Cambios guardados.');
