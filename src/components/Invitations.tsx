@@ -1,3 +1,4 @@
+import {notifyPartner} from './Alerts';
 import React,{useEffect,useState} from 'react';
 import {onAuthStateChanged} from 'firebase/auth';
 import {auth,guest} from './pairDb';
@@ -154,7 +155,7 @@ function DateForm({uid,city,dates,run,busy,list,veg,editing,onDone}:any){
         if(destination!==undefined)locked.place=destination;
         for(const k of ['meeting','after'])if(!editing||field(k)||d.has('clear_'+k))locked[k]=field(k);
         if(editing){await reviseDate(uid,editing,when,fields,locked);onDone();}
-        else {const item=await secret(uid,destination!,when,fields,hidden,locked);dates.remember(item);el.reset();choose('');hide(false);window.scrollTo(0,0);}
+        else {const item=await secret(uid,destination!,when,fields,hidden,locked);notifyPartner('date');dates.remember(item);el.reset();choose('');hide(false);window.scrollTo(0,0);}
       },editing?'Cita actualizada.':hidden?'Cita privada creada. Envía el enlace para que pueda verla.':'Cita publicada. Ya aparece en Inicio.');
     }}>
       <h2>{editing?'Editar cita':'Preparar sorpresa'}</h2>

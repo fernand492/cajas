@@ -1,3 +1,4 @@
+import {Alerts,notifyPartner} from './Alerts';
 import '@fontsource-variable/fraunces';
 import '@fontsource-variable/dm-sans';
 import React,{useEffect,useState,useRef} from 'react';
@@ -241,7 +242,7 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
   const home=React.useMemo(()=>({id:crypto.randomUUID(),creatorName:'Nuestra mesa',title:mode==='Aventura'?'¿Qué sitio nuevo descubrimos?':'¿Dónde comemos hoy?',createdAt:Date.now(),options:mix(pool).slice(0,5).map(p=>({...p,review:p.mean?{score:p.mean}:undefined}))}),[city,mode,homeNonce,JSON.stringify(pool)]);
   const homeDraw=homeFrozen||home;
   return <div className="pair">
-    <header><b>♡ &nbsp; Nuestra mesa</b>
+    <header><b>♡ &nbsp; Nuestra mesa</b><Alerts uid={uid} go={go}/>
       {admin?<><button onClick={()=>go('Panel')}>Panel · {pending.length}</button><button onClick={()=>{run(async()=>{await closePanel(uid);grant(false);go('Jugar')})}}>Salir</button></>:<button aria-label="Acceso administrador" onClick={()=>go('Acceso')}>Admin</button>}
     </header>
     <nav>{['Jugar','Sitios','Diario','Citas'].map(t=><button key={t} disabled={busy} aria-pressed={tab===t} onClick={()=>go(t)}>{t}</button>)}</nav>
@@ -254,7 +255,7 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
       {tab==='Jugar'&&<>
         <div className="gameModes" role="group" aria-label="Modalidades de juego">{(['Clásico','Aventura','Tú y yo'] as const).map(m=><button type="button" key={m} disabled={busy} aria-pressed={mode===m} onClick={()=>{if(mode!==m){setMode(m);resetDraw()}}}>{m}</button>)}</div>
         {mode!=='Tú y yo'&&<>
-          {homeDraw.options.length?<GameView key={homeDraw.id} paired gameData={homeDraw} catalog={list} onStart={()=>freezeHome(homeDraw)} onFiltered={()=>{}} onOpenRateModal={p=>review(p?.id||'')}/>:<p>{!ready?'Cargando las cajas de '+city+'…':mode==='Aventura'?'No quedan sitios sin visitar para esta selección. Prueba Clásico o cambia el filtro.':'No hay sitios para esta selección. Cambia el filtro o añade uno.'}</p>}
+          {homeDraw.options.length?<GameView key={homeDraw.id} paired gameData={homeDraw} catalog={list} onStart={()=>{if(!homeFrozen)notifyPartner('game');freezeHome(homeDraw)}} onFiltered={()=>{}} onOpenRateModal={p=>review(p?.id||'')}/>:<p>{!ready?'Cargando las cajas de '+city+'…':mode==='Aventura'?'No quedan sitios sin visitar para esta selección. Prueba Clásico o cambia el filtro.':'No hay sitios para esta selección. Cambia el filtro o añade uno.'}</p>}
           <div className="row homeActions"><button disabled={busy||!pool.length} onClick={resetDraw}><Shuffle size={17}/> Nuevo sorteo</button></div>
         </>}
         {(mode!=='Tú y yo'||!game||game.winner!=null)&&<label className="gameFilter"><input type="checkbox" checked={veg} onChange={e=>{plant(e.target.checked);resetDraw()}}/> Solo con opciones vegetarianas</label>}
@@ -286,7 +287,7 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
             {p.mapsUrl&&<a href={p.mapsUrl} target="_blank" rel="noopener noreferrer">Mapa ↗</a>}
             <div className="row">{[true,false].map(ok=><button key={String(ok)} disabled={busy} className={ok?'hot':''} onClick={()=>run(async()=>{
               if(ok&&Array.from(merged.values()).some(a=>!a.hidden&&a.city===p.city&&normalized(a.name)===normalized(p.name)&&normalized(a.address)===normalized(p.address)))throw Error('Este sitio ya está en el catálogo.');
-              await moderate(uid,p.id,ok)
+              await moderate(uid,p.id,ok);if(ok)notifyPartner('approved');
             },ok?'Sitio publicado.':'Propuesta rechazada.')}>{ok?'Aprobar':'Rechazar'}</button>)}</div></article>})}
         <div className="row"><button onClick={()=>go('Sitios')}>Gestionar sitios y opiniones</button><button onClick={()=>go('Diario')}>Gestionar recuerdos y fotos</button></div>
         <h2>Citas pendientes</h2>
@@ -318,7 +319,7 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
           if(list.some(a=>a.id!==editing?.id&&normalized(a.name)===normalized(p.name)&&normalized(a.address)===normalized(p.address)))throw Error('Ya tenéis este restaurante en la lista.');
           if(!p.name)throw Error('Escribe el nombre del sitio.');
           if(p.mapsUrl&&!/^https:\/\/(maps\.app\.goo\.gl|maps\.google\.com|www\.google\.com\/maps|goo\.gl\/maps)\//.test(p.mapsUrl))throw Error('Usa un enlace de Google Maps o deja el campo vacío.');
-          if(!admin)await propose(uid,p);else if(editing)await setDoc(ref(uid,'places',editing.id),p,{merge:true});else await addPlace(uid,p);
+          if(!admin){await propose(uid,p);notifyPartner('proposal')}else if(editing)await setDoc(ref(uid,'places',editing.id),p,{merge:true});else await addPlace(uid,p);
           go('Sitios');
         },admin?'Ficha guardada.':'Propuesta enviada. Plazo de revisión de 48 horas. Solo aparecerá si se aprueba.');
       }}>
@@ -359,7 +360,7 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
           const authorName=String(d.get('authorName')||'').trim(),score=Number(d.get('score')),note=String(d.get('note')||'').trim();
           if(!authorName||authorName.length>40)throw Error('Escribe un nombre o apodo de hasta 40 caracteres.');
           if(!Number.isFinite(score)||score<1||score>10)throw Error('La puntuación debe estar entre 1 y 10.');
-          await saveEntry(uid,{city,place,title:'',date:String(d.get('date')),note,score,kind:'review',authorName},[]);
+          await saveEntry(uid,{city,place,title:'',date:String(d.get('date')),note,score,kind:'review',authorName},[]);notifyPartner('review');
           rememberNickname(authorName);returnToOpinion(place);
         },'Opinión publicada.');
       }}>
@@ -384,7 +385,7 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
           if(!isEscape&&!selected&&!note&&!files.length&&!title)throw Error('Añade una foto o un comentario.');
           const photos:string[]=[];
           for(const file of files)photos.push(await compress(file));
-          await saveEntry(uid,{city:memoryZone,place:memoryZone==='Escapadas'?'':selected,title,date,note,score:0,kind:'memory',at:Date.now(),...(isEscape?{destination}:{})},photos);
+          await saveEntry(uid,{city:memoryZone,place:memoryZone==='Escapadas'?'':selected,title,date,note,score:0,kind:'memory',at:Date.now(),...(isEscape?{destination}:{})},photos);notifyPartner('memory');
           showSavedMemory(memoryZone);
         },'Recuerdo publicado.');
       }}>
@@ -404,7 +405,7 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
         {(!game||game.winner!=null)&&<button disabled={busy} className="hot" onClick={()=>run(async()=>{
           const ids=mix(list.filter(p=>!veg||p.veg)).slice(0,5).map(p=>p.id);
           if(ids.length<2)throw Error('Necesitáis dos restaurantes como mínimo.');
-          await startDuo(uid,city,ids);
+          await startDuo(uid,city,ids);notifyPartner('game');
         })}>Iniciar partida</button>}
         {game&&game.winner!=null&&<><small>{game.tie?'Desempate al azar':'¡Habéis coincidido!'}</small>{card(find(game.ids[game.winner]))}</>}
         {game&&game.winner==null&&game.picks.length<2&&<>
@@ -432,7 +433,7 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
         if(Object.keys(fields).some(key=>current[key]!==e[key]))throw Error('La publicación ha cambiado. Cierra el editor y vuelve a abrirlo.');
         tx.update(target,fields);
       });
-      say('Cambios guardados.');
+      notifyPartner(e.kind==='review'||e.score>0?'reviewEdit':'edit');say('Cambios guardados.');
     }}/>}
   </div>
 }

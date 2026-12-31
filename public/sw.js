@@ -11,3 +11,16 @@ self.addEventListener('fetch',e=>{
  e.respondWith(fetch(e.request).then(r=>{if(r.ok&&r.type==='basic'){const copy=r.clone();caches.open(CACHE).then(c=>c.put(e.request,copy)).catch(()=>{})}return r}).catch(async()=>await caches.match(e.request)||Response.error()));
  }
 });
+
+self.addEventListener('push',event=>event.waitUntil((async()=>{
+ const {kind,count,at}=event.data.json();
+ const body={game:'Tu pareja ha empezado una partida',date:'Hay una cita preparada',memory:'Nuevo recuerdo en el Diario',review:'Nueva valoración',edit:'Recuerdo actualizado',reviewEdit:'Opinión actualizada',proposal:'Nueva propuesta',approved:'Sitio aprobado'}[kind];
+ if(!body)return;
+ await self.registration.showNotification('Cajas Sorpresas',{body,icon:'/app-192.png',tag:kind+at,data:{kind}});
+ await navigator.setAppBadge?.(count).catch(()=>{});
+ for(const client of await self.clients.matchAll({type:'window'}))client.postMessage('refresh');
+})()));
+self.addEventListener('notificationclick',event=>{
+ event.notification.close();
+ event.waitUntil(self.clients.openWindow('/?aviso='+encodeURIComponent(event.notification.data.kind)));
+});

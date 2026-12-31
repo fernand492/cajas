@@ -1,6 +1,10 @@
+import {mountPush} from './push';
+import config from './firebase-applet-config.json';
 import express from 'express';
 import path from 'node:path';
 const app=express();
+app.use(express.json({limit:'8kb'}));
+mountPush(app,config);
 const prod=process.env.NODE_ENV==='production';
 if(prod){
   app.use(express.static(path.resolve('dist')));
