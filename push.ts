@@ -1,6 +1,8 @@
 import {initializeApp} from 'firebase-admin/app';
 import {getAuth} from 'firebase-admin/auth';
-import {getFirestore} from 'firebase-admin/firestore';
+import {initializeApp as clientApp} from 'firebase/app';
+import {initializeAuth,inMemoryPersistence,signInWithEmailAndPassword} from 'firebase/auth';
+import {getFirestore,collection,doc,runTransaction} from 'firebase/firestore/lite';
 import {randomBytes,createHash} from 'node:crypto';
 import webpush from 'web-push';
 import type {Express} from 'express';
@@ -8,9 +10,19 @@ const hash=(v:string)=>createHash('sha256').update(v).digest('hex');
 const kinds=['memory','review','proposal','approved','game','date','edit','reviewEdit'];
 export function mountPush(app:Express,config:any){
  const admin=initializeApp({projectId:config.projectId},'alerts');
- const db=getFirestore(admin,config.firestoreDatabaseId||'(default)');
- const devices=db.collection('_alertDevices'),codes=db.collection('_alertCodes');
- const keys=db.doc('_alertConfig/vapid');
+ const client=clientApp(config,'alerts-service');
+ const auth=initializeAuth(client,{persistence:inMemoryPersistence});
+ const db=getFirestore(client,config.firestoreDatabaseId||'(default)');
+ const devices=collection(db,'_alertDevices'),codes=collection(db,'_alertCodes');
+ const keys=doc(db,'_alertConfig/vapid');
+ let pending:Promise<unknown>|undefined;
+ async function connect(){
+  if(auth.currentUser)return;
+  const password=process.env.ALERTS_PASSWORD;
+  if(!password)throw Object.assign(Error(),{code:'missing-secret'});
+  pending??=signInWithEmailAndPassword(auth,'avisos-cajas-03cf2410@example.invalid',password).finally(()=>{pending=undefined});
+  await pending;
+ }
  app.post('/api/alerts',async(req,res)=>{
  res.set('Cache-Control','no-store');
  try{
@@ -18,31 +30,31 @@ export function mountPush(app:Express,config:any){
  if(typeof device!=='string'||!/^[-a-f0-9]{36}$/.test(device))return res.sendStatus(400);
  const user=await getAuth(admin).verifyIdToken(req.body.token||req.get('x-firebase-token')||'').catch(()=>null);
  if(!user)return res.sendStatus(401);
- const id=hash(device),ref=devices.doc(id),now=Date.now();
- const result:any=await db.runTransaction(async tx=>{
+ await connect();const id=hash(device),ref=doc(devices,id),now=Date.now();
+ const result:any=await runTransaction(db,async tx=>{
  const d=(await tx.get(ref)).data()||{};
  const state={paired:!!d.peer,topics:d.topics||kinds,enabled:!!d.enabled,items:d.items||[]};
  if(action==='status')return state;
  if(action==='invite'&&!d.peer&&now-(d.last||0)>10000){
  const token=randomBytes(8).toString('hex');
- if(d.invite)tx.delete(codes.doc(d.invite));
- tx.create(codes.doc(hash(token)),{id,until:now+600000});
+ if(d.invite)tx.delete(doc(codes,d.invite));
+ tx.set(doc(codes,hash(token)),{id,until:now+600000});
  tx.set(ref,{invite:hash(token),last:now},{merge:true});return {...state,code:token};
  }
  if(action==='join'&&!d.peer&&typeof code==='string'&&/^[a-f0-9]{16}$/.test(code)){
- const ticket=codes.doc(hash(code)),v=(await tx.get(ticket)).data();
+ const ticket=doc(codes,hash(code)),v=(await tx.get(ticket)).data();
  if(!v||v.id===id||v.until<now)return null;
- const other=devices.doc(v.id),a=(await tx.get(other)).data();
+ const other=doc(devices,v.id),a=(await tx.get(other)).data();
  if(!a||a.peer||a.invite!==ticket.id)return null;
- tx.delete(ticket);if(d.invite)tx.delete(codes.doc(d.invite));
+ tx.delete(ticket);if(d.invite)tx.delete(doc(codes,d.invite));
  tx.update(other,{invite:null,peer:id});tx.set(ref,{invite:null,peer:v.id},{merge:true});
  return {...state,paired:true};
  }
  if(!d.peer)return null;
- const peer=devices.doc(d.peer);
+ const peer=doc(devices,d.peer);
  if(action==='unlink'){tx.delete(ref);tx.delete(peer);return {paired:false,items:[],topics:kinds,enabled:false}}
  if(action==='key'){
- let k=(await tx.get(keys)).data();if(!k){k=webpush.generateVAPIDKeys();tx.create(keys,k)}
+ let k=(await tx.get(keys)).data();if(!k){k=webpush.generateVAPIDKeys();tx.set(keys,k)}
  return {key:k.publicKey};
  }
  if(action==='settings'&&Array.isArray(topics)&&typeof enabled==='boolean'){
