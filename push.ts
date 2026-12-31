@@ -82,6 +82,6 @@ export function mountPush(app:Express,config:any){
  return res.json({});
  }
  res.json(result);
-  }catch(e:any){res.status(503).json({reason:/default credentials|credential/i.test(e.message)?'Falta identidad del servidor.':e.code===7?'Permiso de base de datos denegado.':'Código '+String(e.code||'interno').slice(0,24)})}
+  }catch(e:any){res.status(503).json({reason:e.code==='auth/invalid-credential'?'La contraseña técnica no coincide con la cuenta de Firebase.':e.code===7?'Permiso de base de datos denegado.':'Código '+String(e.code||'interno').slice(0,24)})}
  });
 }
