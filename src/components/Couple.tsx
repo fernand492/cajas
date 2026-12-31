@@ -4,7 +4,7 @@ import React,{useEffect,useState,useRef} from 'react';
 import {onAuthStateChanged} from 'firebase/auth';
 import {runTransaction,writeBatch,onSnapshot,updateDoc,setDoc,query,where} from 'firebase/firestore';
 import {auth,login,leave,openPanel,closePanel,bucket,ref,read,guest,moderate,propose,db,addPlace,saveEntry,startDuo,takeTurn,compress} from './pairDb';
-import {resolvedPlace,cities,describe,nearest,normalized,summarize,hasOpinion,isOpinion,isMemory,memoryText} from './coupleModel.mjs';
+import {resolvedPlace,cities,describe,nearest,normalized,summarize,hasOpinion,isOpinion,isMemory,memoryText,diaryZones,groupEscapadas} from './coupleModel.mjs';
 import {mix,keyFor} from '../utils/draw.mjs';
 import {GameView} from './PublicGame';
 import {GiftBox} from './GiftBox';
@@ -43,12 +43,13 @@ function Album({uid,ids,entry,admin,run,auto=false}:any){
     }}>Quitar foto</button>}</div>)}</div>{active>=0&&<div className='photoViewer' role='dialog' aria-modal='true' aria-label='Foto ampliada' onClick={()=>zoom(-1)}><button type='button' autoFocus onClick={()=>zoom(-1)}>Cerrar foto</button><img src={images[active]} alt={'Recuerdo '+(active+1)}/><div className='row' onClick={e=>e.stopPropagation()}><button disabled={active===0} onClick={()=>zoom(i=>i-1)}>Anterior</button><button disabled={active===images.length-1} onClick={()=>zoom(i=>i+1)}>Siguiente</button></div></div>}</>;
 }
 
-// Each editor changes only its own part of the record, never the date or photo references.
+// Existing records keep their date; trips additionally permit correcting their destination and date. Photos remain intact.
 type EntryFields=Record<string,string|number>;
 function EntryEditor({entry,from,close,save}:{entry:any;from:'opinion'|'memory';close:()=>void;save:(fields:EntryFields)=>Promise<void>}){
   const dialog=useRef<HTMLDialogElement>(null),[saving,setSaving]=useState(false),[error,setError]=useState('');
   useEffect(()=>{const el=dialog.current;if(el&&!el.open)el.showModal();return ()=>{if(el?.open)el.close()}},[]);
   const opinion=from==='opinion',title=opinion?'Editar opinión':'Editar recuerdo';
+  const escapada=!opinion&&entry.city==='Escapadas'&&entry.kind==='memory';
   const canName=opinion&&entry.kind==='review',noteKey=!opinion&&hasOpinion(entry)?'memoryNote':'note';
   return <dialog ref={dialog} className="g-sheet entryEditor" aria-label={title} onCancel={e=>{e.preventDefault();if(!saving)close()}}>
     <div><header><h2>{title}</h2><button disabled={saving} onClick={close} aria-label="Cerrar editor">✕</button></header>
@@ -63,16 +64,23 @@ function EntryEditor({entry,from,close,save}:{entry:any;from:'opinion'|'memory';
             if(!fields.score&&!note)throw Error('Conserva una puntuación o comentario.');
           }else{
             fields.title=String(d.get('title')||'').trim();
-            if(!note&&!fields.title&&!entry.photos?.length&&!entry.place)throw Error('Conserva algún texto o foto en este recuerdo.');
+            if(escapada){
+              const destination=String(d.get('destination')||'').trim(),date=String(d.get('date')||'');
+              if(!destination||destination.length>120)throw Error('Escribe un destino de hasta 120 caracteres.');
+              if(!date||date>today())throw Error('Selecciona una fecha válida.');
+              fields.destination=destination;fields.date=date;
+            }
+            if(!escapada&&!note&&!fields.title&&!entry.photos?.length&&!entry.place)throw Error('Conserva algún texto o foto en este recuerdo.');
           }
           await save(fields);close();
         }catch(e){setError(message(e))}finally{setSaving(false)}
       }}>
+        {escapada&&<><label>Destino<input name="destination" required maxLength={120} defaultValue={entry.destination||''}/></label><label>Fecha<input type="date" name="date" required max={today()} defaultValue={entry.date}/></label></>}
         {!opinion&&<label>Título del recuerdo<input name="title" defaultValue={entry.title||''} maxLength={90}/></label>}
         {canName&&<label>Nombre o apodo<input name="authorName" required maxLength={40} defaultValue={entry.authorName||''}/></label>}
         {opinion&&<label>Valoración del 1 al 10<input type="number" step="0.1" min="1" max="10" name="score" defaultValue={entry.score||''} placeholder="Opcional"/></label>}
-        <label>Comentario<textarea name="note" maxLength={2000} rows={5} defaultValue={entry[noteKey]||''}/></label>
-        {entry.photos?.length>0&&<small>Se conservarán las fotos y la fecha original.</small>}
+        <label>{escapada?'Comentario o relato':'Comentario'}<textarea name="note" maxLength={2000} rows={5} defaultValue={entry[noteKey]||''}/></label>
+        {entry.photos?.length>0&&<small>{escapada?'Se conservarán las fotografías originales.':'Se conservarán las fotos y la fecha original.'}</small>}
         {error&&<p role="alert">{error}</p>}
         <div className="row"><button type="button" disabled={saving} onClick={close}>Cancelar</button><button type="submit" className="hot" disabled={saving}>{saving?'Guardando…':'Guardar cambios'}</button></div>
       </form>
@@ -132,6 +140,8 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
   const [tab,setTab]=useState(draft?'Recuerdo':'Jugar'),[q,search]=useState(''),[veg,plant]=useState(false);
   const [msg,say]=useState(''),[busy,lock]=useState(false),[selected,select]=useState(draft?.place||'');
   const [albumMode,setAlbumMode]=useState('Cronología'),[albumCity,setAlbumCity]=useState('Actual'),[albumMonth,setAlbumMonth]=useState(''),[albumLimit,setAlbumLimit]=useState(12);
+  const [memoryZone,setMemoryZone]=useState(draft?.city||city),[destinationQuery,setDestinationQuery]=useState('');
+  const diaryZone=albumCity==='Actual'?city:albumCity;
   const [data,set]=useState<Record<string,any[]>>({});
   const [mode,setMode]=useState<'Clásico'|'Aventura'|'Tú y yo'>('Clásico'),[now,tick]=useState(Date.now);
   const [ratedOnly,setRatedOnly]=useState(false),[openOpinion,setOpenOpinion]=useState('');
@@ -174,12 +184,14 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
       if(!c)say('Estás lejos de ambas zonas. Elige la ciudad que prefieras.');
     },()=>say('No se pudo consultar la ubicación. Elige Cádiz o Sevilla.'),{timeout:8000});
   }
-  const record=(id:string)=>{clearDraft();go('Recuerdo');select(id)};
+  const record=(id:string,zone=city)=>{clearDraft();go('Recuerdo');setMemoryZone(zone);select(id)};
+  function chooseDiaryZone(zone:string){setAlbumCity(zone);setDestinationQuery('');setAlbumLimit(12)}
+  function showSavedMemory(zone:string){go('Diario');chooseDiaryZone(zone);setAlbumMonth('');setAlbumMode('Cronología')}
   const review=(id:string)=>{if(!find(id))return;clearDraft();go('Valoración');select(id)};
   function returnToOpinion(id:string){go('Sitios');search(find(id)?.name||'');setRatedOnly(false);plant(false);setOpenOpinion(id)}
   function hideOpinion(e:any){if(confirm('¿Retirar esta opinión? Si tiene fotos o un recuerdo, se conservarán.'))run(()=>updateDoc(ref(uid,'entries',e.id),isMemory(e)?{reviewHidden:true}:{visible:false}),'Opinión retirada.')}
   function hideMemory(e:any){if(confirm('¿Ocultar este recuerdo? Si tiene una opinión asociada, seguirá en Sitios.'))run(()=>updateDoc(ref(uid,'entries',e.id),hasOpinion(e)&&!e.reviewHidden?{memoryHidden:true}:{visible:false}),'Recuerdo ocultado.')}
-  const options=list.map(p=><option key={p.id} value={p.id}>{p.name} · {p.address}</option>);
+  const options=Array.from(merged.values()).filter(p=>!p.hidden&&p.city===memoryZone).sort((a,b)=>a.name.localeCompare(b.name,'es')).map(p=><option key={p.id} value={p.id}>{p.name} · {p.address}</option>);
   const canEdit=(e:any)=>!!uid&&(admin||e.creator===uid);
   function editButton(e:any,from:'opinion'|'memory'){return canEdit(e)?<button type="button" className="editOpinion" disabled={busy} onClick={()=>setEntryEdit({entry:e,from})}>{from==='opinion'?'Editar opinión':'Editar recuerdo'}</button>:null}
   function card(p:any){
@@ -209,7 +221,22 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
   const form=(e:React.FormEvent<HTMLFormElement>)=>{e.preventDefault();return new FormData(e.currentTarget)};
   const upcoming=admin?[...(data.dates||[]),...(data.privateDates||[]).map(d=>({...d,private:true}))].filter(d=>d.unlock.toMillis()>now).sort((a,b)=>a.unlock.toMillis()-b.unlock.toMillis()):[];
   const pending=(admin?data.proposals||[]:[]).filter(p=>!p.status&&p.createdAt).sort((a,b)=>a.createdAt.toMillis()-b.createdAt.toMillis());
-  const journal=(albumCity==='Todas'?allEntries:allEntries.filter(e=>e.city===(albumCity==='Actual'?city:albumCity))).filter(isMemory).filter(e=>!albumMonth||e.date.startsWith(albumMonth)).filter(e=>albumMode!=='Álbum'||e.photos?.length);
+  const destinations=groupEscapadas(allEntries.filter(isMemory));
+  const journal=(diaryZone==='Todas'?allEntries:allEntries.filter(e=>e.city===diaryZone)).filter(isMemory)
+    .filter(e=>!albumMonth||e.date.startsWith(albumMonth)).filter(e=>albumMode!=='Álbum'||e.photos?.length)
+    .filter(e=>diaryZone!=='Escapadas'||!destinationQuery.trim()||normalized(e.destination||'').includes(normalized(destinationQuery)));
+  const visibleJournal=journal.slice(0,albumLimit);
+  function memoryCard(e:any,grouped=false){
+    return <article key={e.id} className="memoryCard">
+      <small>{new Date(e.date+'T12:00:00').toLocaleDateString('es-ES',{dateStyle:'long'})}{!grouped?' · '+(e.city==='Escapadas'?e.destination||'Escapadas':e.city):''}</small>
+      <h2>{e.title||(grouped?'Recuerdo':e.destination)||merged.get(e.place)?.name||'Un momento juntos'}</h2>
+      {e.title&&merged.get(e.place)?.name&&<small>{merged.get(e.place)?.name}</small>}
+      {memoryText(e)&&<p>{memoryText(e)}</p>}
+      <Album key={JSON.stringify(e.photos)} uid={uid} entry={e.id} ids={e.photos} admin={admin} run={run} auto={albumMode==='Álbum'}/>
+      {editButton(e,'memory')}
+      {admin&&<button onClick={()=>hideMemory(e)}>Ocultar publicación</button>}
+    </article>
+  }
   const pool=list.filter(p=>(!veg||p.veg)&&(mode!=='Aventura'||!p.visited));
   const home=React.useMemo(()=>({id:crypto.randomUUID(),creatorName:'Nuestra mesa',title:mode==='Aventura'?'¿Qué sitio nuevo descubrimos?':'¿Dónde comemos hoy?',createdAt:Date.now(),options:mix(pool).slice(0,5).map(p=>({...p,review:p.mean?{score:p.mean}:undefined}))}),[city,mode,homeNonce,JSON.stringify(pool)]);
   const homeDraw=homeFrozen||home;
@@ -219,7 +246,7 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
     </header>
     <nav>{['Jugar','Sitios','Diario','Citas'].map(t=><button key={t} disabled={busy} aria-pressed={tab===t} onClick={()=>go(t)}>{t}</button>)}</nav>
     {error&&<p role="alert">{error}</p>}
-    <div className="row cities">{cities.map(c=><button key={c} disabled={busy} aria-pressed={city===c} onClick={()=>change(c)}>{c}</button>)}<button disabled={busy} onClick={locate}>Cerca de mí</button></div>
+    {!['Diario','Recuerdo'].includes(tab)&&<div className="row cities">{cities.map(c=><button key={c} disabled={busy} aria-pressed={city===c} onClick={()=>change(c)}>{c}</button>)}<button disabled={busy} onClick={locate}>Cerca de mí</button></div>}
     <small role="status">{ready&&Object.entries(sync).every(([k,v])=>v||(!admin&&['proposals','privateDates'].includes(k)))?'● Sincronizado':'Sincronizando…'}</small>
 
     {msg&&<p role="alert">{msg}</p>}
@@ -308,16 +335,22 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
       </form>}
 
       {tab==='Diario'&&<>
-        <div className="row"><h1>Diario</h1><button className="hot" onClick={()=>record('')}>+ Recuerdo</button></div>
-        <div className="journalControls"><div className="row">{['Cronología','Álbum'].map(m=><button key={m} aria-pressed={albumMode===m} onClick={()=>{setAlbumMode(m);setAlbumLimit(12)}}>{m}</button>)}</div><div className="row"><label>Zona<select value={albumCity} onChange={e=>{setAlbumCity(e.target.value);setAlbumLimit(12)}}><option value="Actual">{city} (actual)</option><option value="Todas">Todas</option>{cities.map(c=><option key={c}>{c}</option>)}</select></label><label>Mes<input type="month" value={albumMonth} onChange={e=>{setAlbumMonth(e.target.value);setAlbumLimit(12)}}/></label></div></div>
-        {!journal.length&&<p>{albumMode==='Álbum'?'No hay fotografías en esta selección.':'Guardad cualquier momento, con o sin restaurante.'}</p>}
-        {journal.slice(0,albumLimit).map(e=><article key={e.id} className="memoryCard">
-          <small>{new Date(e.date+'T12:00:00').toLocaleDateString('es-ES',{dateStyle:'long'})} · {e.city}</small>
-          <h2>{e.title||merged.get(e.place)?.name||'Un momento juntos'}</h2>{e.title&&merged.get(e.place)?.name&&<small>{merged.get(e.place)?.name}</small>}{memoryText(e)&&<p>{memoryText(e)}</p>}
-          <Album key={JSON.stringify(e.photos)} uid={uid} entry={e.id} ids={e.photos} admin={admin} run={run} auto={albumMode==='Álbum'}/>
-          {editButton(e,'memory')}
-          {admin&&<button onClick={()=>hideMemory(e)}>Ocultar publicación</button>}
-        </article>)}
+        <div className="row"><h1>Diario</h1><button className="hot" disabled={busy} onClick={()=>record('',diaryZone==='Todas'?city:diaryZone)}>+ Recuerdo</button></div>
+        <div className="diaryZones" role="group" aria-label="Zonas del diario">
+          {[...diaryZones,'Todas'].map(zone=><button key={zone} type="button" disabled={busy} aria-pressed={diaryZone===zone} onClick={()=>chooseDiaryZone(zone)}>{zone}</button>)}
+        </div>
+        <div className="journalControls">
+          <div className="row">{['Cronología','Álbum'].map(m=><button key={m} aria-pressed={albumMode===m} onClick={()=>{setAlbumMode(m);setAlbumLimit(12)}}>{m}</button>)}</div>
+          <div className="row diaryFilters">
+            {diaryZone==='Escapadas'&&<label>Destino<input type="search" value={destinationQuery} placeholder="Buscar destino" onChange={e=>{setDestinationQuery(e.target.value);setAlbumLimit(12)}}/></label>}
+            <label>Mes<input type="month" value={albumMonth} onChange={e=>{setAlbumMonth(e.target.value);setAlbumLimit(12)}}/></label>
+          </div>
+        </div>
+        {!journal.length&&<p>{albumMode==='Álbum'?'No hay fotografías en esta selección.':diaryZone==='Escapadas'?(destinationQuery||albumMonth?'No hay recuerdos para esta búsqueda.':'Guardad vuestro primer viaje o excursión con + Recuerdo.'):'Guardad cualquier momento, con o sin restaurante.'}</p>}
+        {diaryZone==='Escapadas'?groupEscapadas(visibleJournal).map(group=><section className="escapeGroup" key={group.key}>
+          <div className="escapeHeading"><h2>{group.destination}</h2><small>{group.entries.length===1?'1 recuerdo':group.entries.length+' recuerdos'}</small></div>
+          {group.entries.map(e=>memoryCard(e,true))}
+        </section>):visibleJournal.map(e=>memoryCard(e))}
         {journal.length>albumLimit&&<button onClick={()=>setAlbumLimit(n=>n+12)}>Ver más recuerdos</button>}
       </>}
       {tab==='Valoración'&&find(selected)&&<form onSubmit={e=>{
@@ -345,18 +378,23 @@ function Table({original,fromDate}:{exit?:()=>void;original:FoodChoice[];fromDat
           const files=d.getAll('photos').filter((file):file is File=>file instanceof File&&file.size>0);
           if(files.length>4)throw Error('Selecciona hasta cuatro fotos por recuerdo.');
           const note=String(d.get('note')||'').trim(),title=String(d.get('title')||'').trim();
-          if(!selected&&!note&&!files.length&&!title)throw Error('Añade una foto o un comentario.');
+          const isEscape=memoryZone==='Escapadas',destination=String(d.get('destination')||'').trim(),date=String(d.get('date')||'');
+          if(isEscape&&(!destination||destination.length>120))throw Error('Escribe un destino de hasta 120 caracteres.');
+          if(!date||date>today())throw Error('Selecciona una fecha válida.');
+          if(!isEscape&&!selected&&!note&&!files.length&&!title)throw Error('Añade una foto o un comentario.');
           const photos:string[]=[];
           for(const file of files)photos.push(await compress(file));
-          await saveEntry(uid,{city,place:selected,title,date:String(d.get('date')),note,score:0,kind:'memory',at:Date.now()},photos);
-          go('Diario');
+          await saveEntry(uid,{city:memoryZone,place:memoryZone==='Escapadas'?'':selected,title,date,note,score:0,kind:'memory',at:Date.now(),...(isEscape?{destination}:{})},photos);
+          showSavedMemory(memoryZone);
         },'Recuerdo publicado.');
       }}>
-        <h1>Un recuerdo de {city}</h1>
+        <div className="row"><h1>{memoryZone==='Escapadas'?'Nueva escapada':'Un recuerdo de '+memoryZone}</h1><button type="button" disabled={busy} onClick={()=>go('Diario')}>Volver</button></div>
+        <label>Zona del recuerdo<select value={memoryZone} onChange={e=>{setMemoryZone(e.target.value);select('')}}>{diaryZones.map(zone=><option key={zone}>{zone}</option>)}</select></label>
+        {memoryZone==='Escapadas'&&<><label>Destino<input name="destination" list="escapeDestinations" required maxLength={120} placeholder="Ej. Lisboa, Madrid o un pueblo"/></label><datalist id="escapeDestinations">{destinations.map(g=><option key={g.key} value={g.destination}/>)}</datalist></>}
         <label>Título del recuerdo<input name='title' maxLength={90} defaultValue={draft?.title||''} placeholder='Un momento especial'/></label>
-        <label>Restaurante opcional<select value={selected} onChange={e=>select(e.target.value)}><option value="">Un momento cualquiera</option>{options}</select></label>
+        {memoryZone!=='Escapadas'&&<label>Restaurante opcional<select value={selected} onChange={e=>select(e.target.value)}><option value="">Un momento cualquiera</option>{options}</select></label>}
         <label>Fecha<input type="date" name="date" defaultValue={draft?.date||today()} max={today()} required/></label>
-        <label>Comentario<textarea name="note" maxLength={2000} defaultValue={draft?.note||''}/></label>
+        <label>{memoryZone==='Escapadas'?'Comentario o relato':'Comentario'}<textarea name="note" rows={memoryZone==='Escapadas'?6:undefined} maxLength={2000} defaultValue={draft?.note||''} placeholder={memoryZone==='Escapadas'?'Lo que vivimos, lo que descubrimos…':undefined}/></label>
         <label>Fotos de cualquier momento<input type="file" name="photos" multiple accept="image/*"/></label>
         <small>Hasta 4 fotos. Cualquier persona con el enlace podrá ver las fotos y las anotaciones.</small>
         <button disabled={busy} className="hot">{busy?'Guardando…':'Publicar recuerdo'}</button>

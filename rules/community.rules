@@ -47,10 +47,23 @@
       // distinguished by immutable kind. Reviews carry a self-declared public nickname, not an account.
       // creator is the opaque, immutable Firebase UID that controls editing, not the display name.
       // memoryNote separates annotations on older mixed photo/review entries. Visibility controls are admin-only.
+      // Escapadas are diary-only memories. Their destination is separate from the catalogue city.
+      // Only their existing creator or moderator may edit the destination and visit date.
+      function entryZone(d) {
+        return (city(d) && !('destination' in d))
+          || (d.city=='Escapadas' && d.get('kind','')=='memory' && d.place==''
+            && 'destination' in d && short(d.destination,120) && d.destination.matches('.*[^[:space:]].*')
+            && d.date is string && d.date.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'));
+      }
+      function entryChanges(allowed) {
+        let changed = request.resource.data.diff(resource.data).affectedKeys();
+        return changed.hasOnly(allowed.concat(['destination','date']))
+          && (resource.data.city=='Escapadas' || !changed.hasAny(['destination','date']));
+      }
       function entryFields(d) {
-        return d.keys().hasOnly(['city','place','date','note','score','at','photos','visible','title','creator','kind','authorName','memoryNote','reviewHidden','memoryHidden'])
+        return d.keys().hasOnly(['city','place','date','note','score','at','photos','visible','title','creator','kind','authorName','memoryNote','reviewHidden','memoryHidden','destination'])
           && d.keys().hasAll(['city','place','date','note','score','at','photos','visible'])
-          && short(d.get('title',''),90) && city(d) && short(d.place,1100) && short(d.date,10) && short(d.note,2000)
+          && short(d.get('title',''),90) && entryZone(d) && short(d.place,1100) && short(d.date,10) && short(d.note,2000)
           && d.score is number && d.score>=0 && d.score<=10 && (d.score==0 || d.place.size()>0)
           && d.at is timestamp && d.visible is bool
           && (!('creator' in d) || (short(d.creator,128) && d.creator.size()>0))
@@ -80,9 +93,8 @@
         allow update: if entryFields(request.resource.data) && (
           (visitor() && resource.data.visible == true
             && resource.data.get('creator','') == request.auth.uid
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title','note','score','authorName','memoryNote']))
-          || (moderator() && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['title','note','score','authorName','memoryNote','photos','visible','reviewHidden','memoryHidden']))
+            && entryChanges(['title','note','score','authorName','memoryNote']))
+          || (moderator() && entryChanges(['title','note','score','authorName','memoryNote','photos','visible','reviewHidden','memoryHidden']))
         );
       }
       match /photos/{id} {

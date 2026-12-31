@@ -161,3 +161,15 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;opa
 #root .pair .placeCard>.row{justify-content:flex-start}
 #root .pair .placeCard>.row>*{flex:1 1 auto;text-align:center}
 @media(max-width:420px){#root .pair .placeCard>.row>*{padding-inline:8px;font-size:13px}}
+
+/* Diary areas are independent of the restaurant/game city. */
+#root .pair .diaryZones{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;padding:4px;border:1px solid #c8a9eb36;border-radius:17px;background:#191b30bd}
+#root .pair .diaryZones button{min-width:0;padding:7px 3px;white-space:nowrap;font-size:13px;border:1px solid transparent;min-height:42px}
+#root .pair .diaryFilters{align-items:flex-end;justify-content:flex-start;gap:8px}
+#root .pair .diaryFilters label{flex:1;min-width:0}
+#root .pair .escapeGroup{display:grid;gap:10px;min-width:0;margin-top:8px}
+#root .pair .escapeHeading{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:5px 2px 3px;border-bottom:1px solid #c8a9eb36}
+#root .pair .escapeHeading h2{color:#ffdcbb;font-size:clamp(20px,5vw,25px);overflow-wrap:anywhere;min-width:0}
+#root .pair .escapeHeading small{white-space:nowrap}
+#root .pair .memoryCard p{white-space:pre-wrap}
+@media(max-width:360px){#root .pair .diaryZones{gap:3px}#root .pair .diaryZones button{font-size:12px;padding-inline:1px}}

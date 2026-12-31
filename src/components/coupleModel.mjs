@@ -1,4 +1,5 @@
 export const cities=['Cádiz','Sevilla'];
+export const diaryZones=[...cities,'Escapadas'];
 export function nearest(lat,lon){
   const d=(a,b)=>Math.hypot((lat-a)*111,(lon-b)*89);
   const c=d(36.53,-6.29),s=d(37.39,-5.99);
@@ -42,4 +43,18 @@ export function resolvedPlace(p){
   if(p?.name!=='Bodega La Niña L´Antonio'||p.city!=='Sevilla'||p.address?.trim()!=='Sevilla')return p;
   const address='Calle del Ángel, 39, Camas, Sevilla';
   return {...p,address,mapsUrl:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(p.name+' '+address)};
+}
+
+// Normalize only the grouping key. The stored destination spelling is never rewritten.
+export function groupEscapadas(entries){
+  const groups=new Map();
+  const trips=entries.filter(e=>e.city==='Escapadas'&&isMemory(e)).slice().sort((a,b)=>
+    String(b.date||'').localeCompare(String(a.date||''))||(b.at?.toMillis?.()||0)-(a.at?.toMillis?.()||0));
+  for(const entry of trips){
+    const destination=String(entry.destination||'').trim().replace(/\s+/g,' ')||'Sin destino';
+    const key=normalized(destination);
+    if(!groups.has(key))groups.set(key,{key,destination,entries:[]});
+    groups.get(key).entries.push(entry);
+  }
+  return Array.from(groups.values());
 }
