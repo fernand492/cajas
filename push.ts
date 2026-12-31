@@ -16,7 +16,7 @@ export function mountPush(app:Express,config:any){
  try{
  const {device,action,code,kind,sub,topics,enabled}=req.body;
  if(typeof device!=='string'||!/^[-a-f0-9]{36}$/.test(device))return res.sendStatus(400);
- const user=await getAuth(admin).verifyIdToken(req.get('x-firebase-token')||'').catch(()=>null);
+ const user=await getAuth(admin).verifyIdToken(req.body.token||req.get('x-firebase-token')||'').catch(()=>null);
  if(!user)return res.sendStatus(401);
  const id=hash(device),ref=devices.doc(id),now=Date.now();
  const result:any=await db.runTransaction(async tx=>{
@@ -70,6 +70,6 @@ export function mountPush(app:Express,config:any){
  return res.json({});
  }
  res.json(result);
- }catch{res.sendStatus(503)}
+  }catch(e:any){res.status(503).json({reason:/default credentials|credential/i.test(e.message)?'Falta identidad del servidor.':e.code===7?'Permiso de base de datos denegado.':'Código '+String(e.code||'interno').slice(0,24)})}
  });
 }

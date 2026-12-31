@@ -7,10 +7,10 @@ const key='mesa:alerts';
 async function api(action:string,fields={}){
  let device=localStorage.getItem(key);
  if(!device){device=crypto.randomUUID();localStorage.setItem(key,device)}
- const token=await auth.currentUser?.getIdToken();
- if(!token)throw Error();
- const r=await fetch('/api/alerts',{method:'POST',headers:{'Content-Type':'application/json','x-firebase-token':token},body:JSON.stringify({action,device,...fields}),keepalive:true});
- if(!r.ok)throw Error();return r.json();
+ await auth.authStateReady();const token=await auth.currentUser?.getIdToken();
+ if(!token)throw Error('Espera a que la app indique Sincronizado.');
+ const r=await fetch('/api/alerts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,device,token,...fields}),keepalive:true});
+ if(!r.ok)throw Error(({401:'Sesión no válida. Vuelve a abrir la app.',409:'Código caducado o ya utilizado. Espera 10 segundos para generar otro.',503:'El servidor no pudo acceder a Firebase. '+(await r.json().catch(()=>({}))).reason} as any)[r.status]||'Servicio de avisos no disponible ('+r.status+').');if(!r.headers.get('content-type')?.includes('application/json'))throw Error('El servidor de avisos no está activo.');return r.json();
 }
 export function notifyPartner(kind:string){
  try{if(localStorage.getItem(key))void api('event',{kind}).catch(()=>{})}catch{}
@@ -19,7 +19,7 @@ export function Alerts({go,uid}:{go:(v:string)=>void,uid:string}){
  const dialog=useRef<HTMLDialogElement>(null);
  const [s,set]=useState<any>({items:[],topics:Object.keys(labels)}),[code,input]=useState(''),[msg,say]=useState(''),[busy,lock]=useState(false);
  function apply(data:any){set(data);if(!data.items.length)navigator.clearAppBadge?.().catch(()=>{})}
- async function run(task:()=>Promise<any>){lock(true);say('');try{apply(await task())}catch{say('No se pudo completar. Comprueba el código, la conexión y los permisos de avisos.')}finally{lock(false)}}
+ async function run(task:()=>Promise<any>){lock(true);say('');try{apply(await task())}catch(e){say(e instanceof Error&&e.message||'Abre la app desde la pantalla de inicio y permite las notificaciones.')}finally{lock(false)}}
  useEffect(()=>{
  if(!uid)return;
  function sync(){try{if(localStorage.getItem(key))api('status').then(data=>set((old:any)=>data.paired?data:{...data,code:old.code})).catch(()=>{})}catch{}}
@@ -32,7 +32,7 @@ export function Alerts({go,uid}:{go:(v:string)=>void,uid:string}){
  let sub;
  if(enabled){
  if(!('PushManager' in window)||!('Notification' in window)||await Notification.requestPermission()!=='granted')throw Error();
- const {key}=await api('key'),reg=await navigator.serviceWorker.ready;
+ const {key}=await api('key'),reg=await Promise.race([navigator.serviceWorker.ready,new Promise<never>((_,reject)=>setTimeout(()=>reject(Error('Abre la app instalada desde la pantalla de inicio.')),8000))]);
  sub=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
  }
  return api('settings',{enabled,topics,sub});
